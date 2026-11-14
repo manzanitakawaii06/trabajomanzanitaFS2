@@ -61,6 +61,12 @@ function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
     e.preventDefault()
     setErrorForm('')
 
+    // Para pagar hay que tener una sesión iniciada
+    if (!usuarioLogueado) {
+      navigate('/Login', { state: { desde: '/carrito' } })
+      return
+    }
+
     // Validación de stock
     const productoSinStock = carrito.find(p => (Number(p.stock) || 0) <= 0 || (Number(p.cantidad) > Number(p.stock)))
     if (productoSinStock) {
@@ -140,130 +146,165 @@ function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
               </div>
             ) : (
               <>
-                <p className="text-muted">Revisa tus productos y completa la información de entrega y pago</p>
+                <p className="text-muted">
+                  {usuarioLogueado
+                    ? 'Revisa tus productos y completa la información de entrega y pago'
+                    : 'Revisa tus productos. Para pagar necesitas iniciar sesión.'}
+                </p>
+
                 <TablaProductos items={carrito} onEliminar={onEliminarDelCarro} />
 
-                <form onSubmit={handlePagar} className="mt-4">
-                  <h3 className="border-top border-secondary pt-4" style={{ color: '#5d4037' }}>Información del cliente</h3>
-                  <div className="row">
-                    <div className="col-md-4">{campo('nombre', 'Nombre', { requerido: true })}</div>
-                    <div className="col-md-4">{campo('apellidos', 'Apellidos (opcional)')}</div>
-                    <div className="col-md-4">{campo('correo', 'Correo', { requerido: true, type: 'email' })}</div>
-                  </div>
+                {/* Invitado: debe iniciar sesión o registrarse para pagar */}
+                {!usuarioLogueado ? (
+                  <div className="card mt-4 p-4 border-secondary bg-white text-center">
+                    <h3 className="fw-bold fs-4" style={{ color: '#5d4037' }}>
+                      Inicia sesión para finalizar tu compra
+                    </h3>
 
-                  <h3 className="mt-3" style={{ color: '#5d4037' }}>Dirección de entrega</h3>
-                  <div className="row">
-                    <div className="col-md-8">{campo('calle', 'Calle', { requerido: true })}</div>
-                    <div className="col-md-4">{campo('departamento', 'Departamento (opcional)', { placeholder: 'Ej: 603' })}</div>
-                  </div>
+                    <p className="text-muted mb-4">
+                      Tus productos quedarán guardados en el carrito cuando inicies sesión.
+                    </p>
 
-                  <div className="row">
-                    <div className="col-md-6 mb-3">
-                      <label htmlFor="region" className="form-label fw-semibold">Región*</label>
-                      <select id="region" name="region" className="form-select" value={cliente.region} onChange={handleChange}>
-                        {Object.keys(REGIONES).map((r) => (
-                          <option key={r} value={r}>{r}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="col-md-6 mb-3">
-                      <label htmlFor="comuna" className="form-label fw-semibold">Comuna*</label>
-                      <select id="comuna" name="comuna" className="form-select" value={cliente.comuna} onChange={handleChange}>
-                        {REGIONES[cliente.region].map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
+                    <div className="d-flex flex-wrap justify-content-center gap-2">
+                      <Link
+                        to="/Login"
+                        state={{ desde: '/carrito' }}
+                        className="btn btn-dark fw-bold px-4"
+                      >
+                        Iniciar sesión
+                      </Link>
+
+                      <Link
+                        to="/Registro"
+                        className="btn btn-outline-dark fw-bold px-4"
+                      >
+                        Crear una cuenta
+                      </Link>
                     </div>
                   </div>
+                ) : (
+                  <form onSubmit={handlePagar} className="mt-4">
+                    <h3 className="border-top border-secondary pt-4" style={{ color: '#5d4037' }}>Información del cliente</h3>
+                    <div className="row">
+                      <div className="col-md-4">{campo('nombre', 'Nombre', { requerido: true })}</div>
+                      <div className="col-md-4">{campo('apellidos', 'Apellidos (opcional)')}</div>
+                      <div className="col-md-4">{campo('correo', 'Correo', { requerido: true, type: 'email' })}</div>
+                    </div>
 
-                  <div className="mb-4">
-                    <label htmlFor="indicaciones" className="form-label fw-semibold">Indicaciones (opcional)</label>
-                    <textarea
-                      id="indicaciones"
-                      name="indicaciones"
-                      rows="3"
-                      className="form-control"
-                      value={cliente.indicaciones}
-                      onChange={handleChange}
-                    />
-                  </div>
+                    <h3 className="mt-3" style={{ color: '#5d4037' }}>Dirección de entrega</h3>
+                    <div className="row">
+                      <div className="col-md-8">{campo('calle', 'Calle', { requerido: true })}</div>
+                      <div className="col-md-4">{campo('departamento', 'Departamento (opcional)', { placeholder: 'Ej: 603' })}</div>
+                    </div>
 
-                  {/* TARJETA (SI SE DEJA VACÍA, RESULTADO DE PAGO DARÁ ERROR 100%) */}
-                  <div className="card mt-4 p-3 border-secondary bg-white">
-                    <h3 className="fw-bold mb-3 fs-5" style={{ color: '#5d4037' }}>Medio de Pago: Tarjeta Débito / Crédito</h3>
-                    <div className="row g-3">
-                      <div className="col-12 col-md-6">
-                        <label className="form-label small fw-bold">Número de Tarjeta</label>
-                        <input
-                          type="text"
-                          name="numeroTarjeta"
-                          className="form-control border-secondary"
-                          value={tarjetaForm.numeroTarjeta}
-                          onChange={handleTarjetaChange}
-                          placeholder="1234 5678 9012 3456"
-                        />
+                    <div className="row">
+                      <div className="col-md-6 mb-3">
+                        <label htmlFor="region" className="form-label fw-semibold">Región*</label>
+                        <select id="region" name="region" className="form-select" value={cliente.region} onChange={handleChange}>
+                          {Object.keys(REGIONES).map((r) => (
+                            <option key={r} value={r}>{r}</option>
+                          ))}
+                        </select>
                       </div>
-                      <div className="col-12 col-md-6">
-                        <label className="form-label small fw-bold">Nombre del Titular</label>
-                        <input
-                          type="text"
-                          name="nombreTitular"
-                          className="form-control border-secondary"
-                          value={tarjetaForm.nombreTitular}
-                          onChange={handleTarjetaChange}
-                          placeholder="Como figura en la tarjeta"
-                        />
-                      </div>
-                      <div className="col-12 col-md-4">
-                        <label className="form-label small fw-bold">RUN / RUT del Titular</label>
-                        <input
-                          type="text"
-                          name="rut"
-                          className="form-control border-secondary"
-                          value={tarjetaForm.rut}
-                          onChange={handleTarjetaChange}
-                          placeholder="12.345.678-K"
-                        />
-                      </div>
-                      <div className="col-6 col-md-4">
-                        <label className="form-label small fw-bold">Fecha Expiración</label>
-                        <input
-                          type="text"
-                          name="expiracion"
-                          className="form-control border-secondary"
-                          value={tarjetaForm.expiracion}
-                          onChange={handleTarjetaChange}
-                          placeholder="MM/AA"
-                        />
-                      </div>
-                      <div className="col-6 col-md-4">
-                        <label className="form-label small fw-bold">CVV</label>
-                        <input
-                          type="password"
-                          name="cvv"
-                          className="form-control border-secondary"
-                          value={tarjetaForm.cvv}
-                          onChange={handleTarjetaChange}
-                          placeholder="123"
-                          maxLength="4"
-                        />
+                      <div className="col-md-6 mb-3">
+                        <label htmlFor="comuna" className="form-label fw-semibold">Comuna*</label>
+                        <select id="comuna" name="comuna" className="form-select" value={cliente.comuna} onChange={handleChange}>
+                          {REGIONES[cliente.region].map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="text-end mt-4">
-                    <button type="submit" className="btn btn-danger fw-bold px-5 py-2" disabled={procesando}>
-                      {procesando ? (
-                        <>
-                          <span className="spinner-border spinner-border-sm me-2" />
-                          Procesando...
-                        </>
-                      ) : (
-                        `Pagar ahora ${formatear(totalPagar)}`
-                      )}
-                    </button>
-                  </div>
-                </form>
+                    <div className="mb-4">
+                      <label htmlFor="indicaciones" className="form-label fw-semibold">Indicaciones (opcional)</label>
+                      <textarea
+                        id="indicaciones"
+                        name="indicaciones"
+                        rows="3"
+                        className="form-control"
+                        value={cliente.indicaciones}
+                        onChange={handleChange}
+                      />
+                    </div>
+
+                    {/* TARJETA (SI SE DEJA VACÍA, RESULTADO DE PAGO DARÁ ERROR 100%) */}
+                    <div className="card mt-4 p-3 border-secondary bg-white">
+                      <h3 className="fw-bold mb-3 fs-5" style={{ color: '#5d4037' }}>Medio de Pago: Tarjeta Débito / Crédito</h3>
+                      <div className="row g-3">
+                        <div className="col-12 col-md-6">
+                          <label className="form-label small fw-bold">Número de Tarjeta</label>
+                          <input
+                            type="text"
+                            name="numeroTarjeta"
+                            className="form-control border-secondary"
+                            value={tarjetaForm.numeroTarjeta}
+                            onChange={handleTarjetaChange}
+                            placeholder="1234 5678 9012 3456"
+                          />
+                        </div>
+                        <div className="col-12 col-md-6">
+                          <label className="form-label small fw-bold">Nombre del Titular</label>
+                          <input
+                            type="text"
+                            name="nombreTitular"
+                            className="form-control border-secondary"
+                            value={tarjetaForm.nombreTitular}
+                            onChange={handleTarjetaChange}
+                            placeholder="Como figura en la tarjeta"
+                          />
+                        </div>
+                        <div className="col-12 col-md-4">
+                          <label className="form-label small fw-bold">RUN / RUT del Titular</label>
+                          <input
+                            type="text"
+                            name="rut"
+                            className="form-control border-secondary"
+                            value={tarjetaForm.rut}
+                            onChange={handleTarjetaChange}
+                            placeholder="12.345.678-K"
+                          />
+                        </div>
+                        <div className="col-6 col-md-4">
+                          <label className="form-label small fw-bold">Fecha Expiración</label>
+                          <input
+                            type="text"
+                            name="expiracion"
+                            className="form-control border-secondary"
+                            value={tarjetaForm.expiracion}
+                            onChange={handleTarjetaChange}
+                            placeholder="MM/AA"
+                          />
+                        </div>
+                        <div className="col-6 col-md-4">
+                          <label className="form-label small fw-bold">CVV</label>
+                          <input
+                            type="password"
+                            name="cvv"
+                            className="form-control border-secondary"
+                            value={tarjetaForm.cvv}
+                            onChange={handleTarjetaChange}
+                            placeholder="123"
+                            maxLength="4"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-end mt-4">
+                      <button type="submit" className="btn btn-danger fw-bold px-5 py-2" disabled={procesando}>
+                        {procesando ? (
+                          <>
+                            <span className="spinner-border spinner-border-sm me-2" />
+                            Procesando...
+                          </>
+                        ) : (
+                          `Pagar ahora ${formatear(totalPagar)}`
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </>
             )}
           </div>

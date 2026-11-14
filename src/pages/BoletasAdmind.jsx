@@ -1,7 +1,9 @@
-
 import { useState, useEffect } from 'react';
 import { documentoApi } from '../Data/ConexionBoletas';
 import { useNavigate } from 'react-router-dom';
+
+const ESTADOS = ['procesando', 'enviado', 'entregado', 'cancelado'];
+const ESTADOS_FINALES = ['entregado', 'cancelado'];
 
 function BoletasAdmind() {
   const navigate = useNavigate();
@@ -10,6 +12,8 @@ function BoletasAdmind() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [documentoSeleccionado, setDocumentoSeleccionado] = useState(null);
+  const [guardandoEstado, setGuardandoEstado] = useState(false);
+  const [mensajeEstado, setMensajeEstado] = useState(null);
 
   useEffect(() => {
     const cargarDocumentos = async () => {
@@ -31,6 +35,47 @@ function BoletasAdmind() {
 
     cargarDocumentos();
   }, []);
+
+  const seleccionar = (doc) => {
+    setDocumentoSeleccionado(doc);
+    setMensajeEstado(null);
+  };
+
+  const cambiarEstado = async (nuevoEstado) => {
+    if (!documentoSeleccionado || nuevoEstado === documentoSeleccionado.estado) {
+      return;
+    }
+
+    if (
+      nuevoEstado === 'cancelado' &&
+      !window.confirm('Al cancelar la orden se devolverá el stock. ¿Continuar?')
+    ) {
+      return;
+    }
+
+    try {
+      setGuardandoEstado(true);
+      setMensajeEstado(null);
+
+      const actualizada = await documentoApi.actualizarEstado(
+        documentoSeleccionado.id,
+        nuevoEstado
+      );
+
+      setDocumentos((prev) =>
+        prev.map((d) => (d.id === actualizada.id ? actualizada : d))
+      );
+      setDocumentoSeleccionado(actualizada);
+      setMensajeEstado({
+        tipo: 'success',
+        texto: 'Estado actualizado correctamente.'
+      });
+    } catch (err) {
+      setMensajeEstado({ tipo: 'danger', texto: err.message });
+    } finally {
+      setGuardandoEstado(false);
+    }
+  };
 
   const formatoPrecio = (valor) => {
     return Number(valor || 0).toLocaleString('es-CL');
@@ -142,7 +187,7 @@ function BoletasAdmind() {
                       <tr
                         key={doc.id}
                         style={{ cursor: 'pointer' }}
-                        onClick={() => setDocumentoSeleccionado(doc)}
+                        onClick={() => seleccionar(doc)}
                       >
                         <td>
                           <strong className="small">
@@ -169,7 +214,7 @@ function BoletasAdmind() {
                             className="btn btn-sm btn-outline-primary fw-bold"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setDocumentoSeleccionado(doc);
+                              seleccionar(doc);
                             }}
                           >
                             Ver
@@ -199,9 +244,41 @@ function BoletasAdmind() {
                 {/* Datos generales */}
                 <div className="mb-3 border-bottom pb-3">
 
-                  <span className="badge bg-dark mb-2">
-                    {documentoSeleccionado.estado}
-                  </span>
+                  <div className="mb-3">
+                    <label className="form-label small fw-bold mb-1">
+                      Estado de la orden
+                    </label>
+
+                    <select
+                      className="form-select form-select-sm"
+                      value={documentoSeleccionado.estado}
+                      disabled={
+                        guardandoEstado ||
+                        ESTADOS_FINALES.includes(documentoSeleccionado.estado)
+                      }
+                      onChange={(e) => cambiarEstado(e.target.value)}
+                    >
+                      {ESTADOS.map((est) => (
+                        <option key={est} value={est}>
+                          {est.charAt(0).toUpperCase() + est.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+
+                    {ESTADOS_FINALES.includes(documentoSeleccionado.estado) && (
+                      <small className="text-muted">
+                        Esta orden ya no se puede modificar.
+                      </small>
+                    )}
+
+                    {mensajeEstado && (
+                      <div
+                        className={`alert alert-${mensajeEstado.tipo} py-1 px-2 mt-2 small mb-0`}
+                      >
+                        {mensajeEstado.texto}
+                      </div>
+                    )}
+                  </div>
 
                   <p className="small mb-1">
                     <strong>Código:</strong>{' '}

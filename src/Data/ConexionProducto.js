@@ -1,4 +1,3 @@
-
 const API_URL = 'http://localhost:8080/api';
 
 let categoriasCache = [];
@@ -101,6 +100,28 @@ export const productApi = {
     const categorias = await realizarSolicitud(`${API_URL}/categorias`);
     categoriasCache = categorias.map(normalizarCategoria);
     return categoriasCache;
+  },
+
+  // Sube una imagen al servidor y devuelve su URL.
+  async subirImagen(archivo) {
+    if (!archivo) {
+      throw new Error('Debes seleccionar una imagen');
+    }
+
+    const formData = new FormData();
+    formData.append('archivo', archivo);
+
+    // No se define Content-Type: el navegador lo agrega solo con el boundary.
+    const datos = await realizarSolicitud(`${API_URL}/archivos/imagen`, {
+      method: 'POST',
+      body: formData
+    });
+
+    if (!datos?.url) {
+      throw new Error('El servidor no devolvió la dirección de la imagen');
+    }
+
+    return datos.url;
   },
 
   async createProduct(producto) {

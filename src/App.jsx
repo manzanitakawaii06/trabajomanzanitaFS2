@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
     Routes,
     Route,
@@ -36,6 +35,45 @@ import GestionNoticia from './pages/GestionNoticia.jsx';
 import BoletasAdmind from './pages/BoletasAdmind.jsx';
 
 import { carritoApi } from './Data/ConexionCarrito';
+
+
+// ---------------------------------------------------------------
+// Carrito de invitado: se guarda en el navegador mientras no haya
+// sesión iniciada. Al iniciar sesión se pasa al carrito de MySQL.
+// ---------------------------------------------------------------
+
+const CLAVE_INVITADO = 'carritoInvitado';
+
+function leerCarritoInvitado() {
+    try {
+        const guardado = localStorage.getItem(CLAVE_INVITADO);
+        const datos = guardado ? JSON.parse(guardado) : [];
+
+        return Array.isArray(datos) ? datos : [];
+
+    } catch (e) {
+        console.error('Error al leer el carrito de invitado:', e);
+        return [];
+    }
+}
+
+function guardarCarritoInvitado(items) {
+    try {
+        localStorage.setItem(CLAVE_INVITADO, JSON.stringify(items));
+    } catch (e) {
+        console.error('Error al guardar el carrito de invitado:', e);
+    }
+}
+
+// Convierte la respuesta del backend en los productos que usa la vista.
+function carritoDesdeBackend(detalles) {
+    return (Array.isArray(detalles) ? detalles : [])
+        .filter(detalle => detalle && detalle.producto)
+        .map(detalle => ({
+            ...detalle.producto,
+            cantidad: detalle.cantidad
+        }));
+}
 
 
 function MainLayout({
@@ -190,15 +228,19 @@ function MainLayout({
                     />
 
 
-                    {/* RESULTADO DEL PAGO */}
+                    {/* RESULTADO DEL PAGO (requiere sesión) */}
 
                     <Route
                         path="/resultado-pago"
                         element={
-                            <ResultadoPago
-                                onVaciarCarrito={vaciarCarrito}
-                                usuarioLogueado={usuario}
-                            />
+                            usuario
+                                ? (
+                                    <ResultadoPago
+                                        onVaciarCarrito={vaciarCarrito}
+                                        usuarioLogueado={usuario}
+                                    />
+                                )
+                                : <Navigate to="/Login" replace />
                         }
                     />
 
@@ -266,8 +308,6 @@ function MainLayout({
 
 function App() {
 
-    const [carrito, setCarrito] = useState([]);
-
     const [usuario, setUsuario] = useState(() => {
         try {
             const guardado = localStorage.getItem('usuarioLogueado');
@@ -280,74 +320,147 @@ function App() {
         }
     });
 
+    const usuarioId =
+        usuario?.id ??
+        usuario?.usuarioId ??
+        usuario?.userId ??
+        null;
+
+    // Con sesión, el carrito se carga desde MySQL.
+    // Sin sesión, se usa el carrito de invitado del navegador.
+    const [carrito, setCarrito] = useState(() =>
+        usuario ? [] : leerCarritoInvitado()
+    );
+
+    const sincronizadoRef = useRef(null);
+
+
+    // AL INICIAR O CERRAR SESIÓN
+
+    useEffect(() => {
+
+        // Sin sesión: mostrar el carrito de invitado.
+        if (!usuarioId) {
+            sincronizadoRef.current = null;
+            setCarrito(leerCarritoInvitado());
+            return;
+        }
+
+        // Evitar sincronizar dos veces al mismo usuario.
+        if (sincronizadoRef.current === usuarioId) {
+            return;
+        }
+
+        sincronizadoRef.current = usuarioId;
+
+        const sincronizar = async () => {
+
+            // 1. Tomar lo que el invitado agregó antes de iniciar sesión.
+            const productosInvitado = leerCarritoInvitado();
+
+            if (productosInvitado.length > 0) {
+                guardarCarritoInvitado([]);
+            }
+
+            // 2. Pasarlo al carrito del usuario en MySQL.
+            for (const item of productosInvitado) {
+                try {
+                    await carritoApi.agregarProducto(
+                        usuarioId,
+                        item.id,
+                        item.cantidad
+                    );
+                } catch (error) {
+                    console.warn(
+                        'No se pudo pasar un producto al carrito:',
+                        item.nombre,
+                        error.message
+                    );
+                }
+            }
+
+            // 3. Cargar el carrito real desde MySQL.
+            try {
+                const detalles = await carritoApi.obtenerCarrito(usuarioId);
+
+                if (sincronizadoRef.current === usuarioId) {
+                    setCarrito(carritoDesdeBackend(detalles));
+                }
+
+            } catch (error) {
+                console.error('Error al cargar el carrito:', error);
+            }
+        };
+
+        sincronizar();
+
+    }, [usuarioId]);
+
 
     // AGREGAR PRODUCTOS AL CARRITO
 
     const agregarAlCarro = async (producto, cantidad = 1) => {
 
-        const usuarioId = usuario?.id || usuario?.usuarioId;
-
-        if (!usuarioId) {
-            alert('Debes iniciar sesión antes de agregar productos al carrito.');
-            return;
-        }
-
-        const productoId = Number(producto.id);
+        const productoId = Number(producto?.id);
         const cantidadAgregar = Number(cantidad);
 
-        if (!productoId || cantidadAgregar <= 0) {
+        if (!productoId || !(cantidadAgregar > 0)) {
             alert('No se pudo identificar el producto o su cantidad.');
-            return;
+            return false;
+        }
+
+        const stockDisponible = Number(producto.stock) || 0;
+
+        const existente = carrito.find(
+            item => Number(item.id) === productoId
+        );
+
+        const nuevaCantidad = (existente?.cantidad || 0) + cantidadAgregar;
+
+        if (nuevaCantidad > stockDisponible) {
+            alert(
+                `No hay stock suficiente. Stock disponible: ${stockDisponible}`
+            );
+            return false;
         }
 
         try {
 
-            await carritoApi.agregarProducto(
-                usuarioId,
-                productoId,
-                cantidadAgregar
-            );
-
-            setCarrito((prevCarrito) => {
-
-                const existente = prevCarrito.find(
-                    item => Number(item.id) === productoId
+            // Con sesión, el producto se guarda también en MySQL.
+            if (usuarioId) {
+                await carritoApi.agregarProducto(
+                    usuarioId,
+                    productoId,
+                    cantidadAgregar
                 );
+            }
 
-                const stockDisponible = Number(producto.stock) || 0;
+            const nuevoCarrito = existente
+                ? carrito.map(item =>
+                    Number(item.id) === productoId
+                        ? { ...item, cantidad: nuevaCantidad }
+                        : item
+                )
+                : [...carrito, { ...producto, cantidad: cantidadAgregar }];
 
-                if (existente) {
+            setCarrito(nuevoCarrito);
 
-                    const nuevaCantidad = existente.cantidad + cantidadAgregar;
-
-                    if (nuevaCantidad > stockDisponible) {
-                        return prevCarrito;
-                    }
-
-                    return prevCarrito.map(item =>
-                        Number(item.id) === productoId
-                            ? { ...item, cantidad: nuevaCantidad }
-                            : item
-                    );
-                }
-
-                if (cantidadAgregar > stockDisponible) {
-                    return prevCarrito;
-                }
-
-                return [
-                    ...prevCarrito,
-                    { ...producto, cantidad: cantidadAgregar }
-                ];
-            });
+            // Sin sesión, el carrito queda guardado en el navegador.
+            if (!usuarioId) {
+                guardarCarritoInvitado(nuevoCarrito);
+            }
 
             alert('Producto agregado correctamente al carrito.');
+
+            return true;
 
         } catch (error) {
 
             console.error('Error al agregar al carrito:', error);
 
             alert(error.message || 'No se pudo agregar el producto al carrito.');
+
+            return false;
         }
     };
 
@@ -357,17 +470,24 @@ function App() {
     const eliminarDelCarro = async (indexParaBorrar) => {
 
         const producto = carrito[indexParaBorrar];
-        const usuarioId = usuario?.id || usuario?.usuarioId;
 
-        if (!producto || !usuarioId) return;
+        if (!producto) return;
 
         try {
 
-            await carritoApi.eliminarProducto(usuarioId, producto.id);
+            if (usuarioId) {
+                await carritoApi.eliminarProducto(usuarioId, producto.id);
+            }
 
-            setCarrito(prev =>
-                prev.filter((_, index) => index !== indexParaBorrar)
+            const nuevoCarrito = carrito.filter(
+                (_, index) => index !== indexParaBorrar
             );
+
+            setCarrito(nuevoCarrito);
+
+            if (!usuarioId) {
+                guardarCarritoInvitado(nuevoCarrito);
+            }
 
         } catch (error) {
 
@@ -382,6 +502,7 @@ function App() {
 
     const vaciarCarrito = () => {
         setCarrito([]);
+        guardarCarritoInvitado([]);
     };
 
 

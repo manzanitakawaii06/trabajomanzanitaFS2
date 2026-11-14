@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { noticiaApi } from '../Data/ConexionBlog'
+
+const TAMANO_MAXIMO_IMAGEN = 5 * 1024 * 1024 // 5 MB
 
 const FORM_INICIAL = {
   titulo: '',
@@ -12,7 +14,19 @@ const FORM_INICIAL = {
   destacado: false
 }
 
-const SECCION_INICIAL = { tipo: 'parrafo', contenido: '', caption: '' }
+// Cada bloque tiene un id propio para que React no mezcle los campos de archivo.
+let contadorSecciones = 0
+
+const crearSeccion = (tipo = 'parrafo', datos = {}) => ({
+  id: ++contadorSecciones,
+  tipo,
+  contenido: '',
+  caption: '',
+  archivo: null,
+  vista: '',
+  claveInput: 0,
+  ...datos
+})
 
 function generarSlug(texto) {
   return texto
@@ -23,6 +37,19 @@ function generarSlug(texto) {
     .replace(/[^a-z0-9 -]/g, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
+}
+
+// Devuelve un mensaje de error si el archivo no sirve, o null si está bien.
+function validarArchivoImagen(archivo) {
+  if (!archivo.type.startsWith('image/')) {
+    return 'El archivo seleccionado no es una imagen.'
+  }
+
+  if (archivo.size > TAMANO_MAXIMO_IMAGEN) {
+    return 'La imagen no puede pesar más de 5 MB.'
+  }
+
+  return null
 }
 
 function GestionNoticias() {
@@ -36,7 +63,35 @@ function GestionNoticias() {
 
   const [tarjetaForm, setTarjetaForm] = useState({ ...FORM_INICIAL })
   const [introduccion, setIntroduccion] = useState('')
-  const [secciones, setSecciones] = useState([{ ...SECCION_INICIAL }])
+  const [secciones, setSecciones] = useState(() => [crearSeccion()])
+
+  // Portada elegida desde el equipo (todavía no subida al servidor)
+  const [archivoPortada, setArchivoPortada] = useState(null)
+  const [vistaPortada, setVistaPortada] = useState('')
+  const inputPortadaRef = useRef(null)
+
+  // Vistas previas temporales creadas con URL.createObjectURL
+  const vistasRef = useRef([])
+
+  const crearVista = (archivo) => {
+    const url = URL.createObjectURL(archivo)
+    vistasRef.current.push(url)
+    return url
+  }
+
+  const liberarVistas = () => {
+    vistasRef.current.forEach((url) => URL.revokeObjectURL(url))
+    vistasRef.current = []
+  }
+
+  useEffect(() => {
+    const vistas = vistasRef
+
+    return () => {
+      vistas.current.forEach((url) => URL.revokeObjectURL(url))
+      vistas.current = []
+    }
+  }, [])
 
   const cargarNoticias = async () => {
     try {
@@ -70,11 +125,39 @@ function GestionNoticias() {
     setTarjetaForm((actual) => ({ ...actual, [campo]: valor }))
   }
 
+  // ---------- Portada ----------
+
+  const seleccionarPortada = (e) => {
+    const archivo = e.target.files?.[0]
+
+    if (!archivo) return
+
+    const problema = validarArchivoImagen(archivo)
+
+    if (problema) {
+      alert(problema)
+      e.target.value = ''
+      return
+    }
+
+    setArchivoPortada(archivo)
+    setVistaPortada(crearVista(archivo))
+  }
+
+  const quitarPortada = () => {
+    setArchivoPortada(null)
+    setVistaPortada('')
+    cambiarTarjeta('imagenPortada', '')
+
+    if (inputPortadaRef.current) {
+      inputPortadaRef.current.value = ''
+    }
+  }
+
+  // ---------- Bloques del artículo ----------
+
   const agregarSeccion = (tipo) => {
-    setSecciones((actuales) => [
-      ...actuales,
-      { tipo, contenido: '', caption: '' }
-    ])
+    setSecciones((actuales) => [...actuales, crearSeccion(tipo)])
   }
 
   const cambiarSeccion = (indice, campo, valor) => {
@@ -93,7 +176,49 @@ function GestionNoticias() {
     setSecciones((actuales) => actuales.filter((_, i) => i !== indice))
   }
 
+  const seleccionarImagenSeccion = (indice, e) => {
+    const archivo = e.target.files?.[0]
+
+    if (!archivo) return
+
+    const problema = validarArchivoImagen(archivo)
+
+    if (problema) {
+      alert(problema)
+      e.target.value = ''
+      return
+    }
+
+    const vista = crearVista(archivo)
+
+    setSecciones((actuales) =>
+      actuales.map((seccion, i) =>
+        i === indice ? { ...seccion, archivo, vista } : seccion
+      )
+    )
+  }
+
+  const quitarImagenSeccion = (indice) => {
+    setSecciones((actuales) =>
+      actuales.map((seccion, i) =>
+        i === indice
+          ? {
+              ...seccion,
+              contenido: '',
+              archivo: null,
+              vista: '',
+              claveInput: seccion.claveInput + 1
+            }
+          : seccion
+      )
+    )
+  }
+
+  // ---------- Selección y limpieza ----------
+
   const seleccionarNoticia = (noticia) => {
+    liberarVistas()
+
     setSeleccionada(noticia)
     setTarjetaForm({
       titulo: noticia.tarjeta?.titulo || '',
@@ -107,23 +232,44 @@ function GestionNoticias() {
     setIntroduccion(noticia.articulo?.introduccion || '')
     setSecciones(
       noticia.articulo?.secciones?.length
-        ? noticia.articulo.secciones.map((seccion) => ({
-            tipo: seccion.tipo || 'parrafo',
-            contenido: seccion.contenido || '',
-            caption: seccion.caption || ''
-          }))
-        : [{ ...SECCION_INICIAL }]
+        ? noticia.articulo.secciones.map((seccion) =>
+            crearSeccion(seccion.tipo || 'parrafo', {
+              contenido: seccion.contenido || '',
+              caption: seccion.caption || ''
+            })
+          )
+        : [crearSeccion()]
     )
+
+    setArchivoPortada(null)
+    setVistaPortada('')
+
+    if (inputPortadaRef.current) {
+      inputPortadaRef.current.value = ''
+    }
+
     setError('')
   }
 
   const limpiarFormulario = () => {
+    liberarVistas()
+
     setSeleccionada(null)
     setTarjetaForm({ ...FORM_INICIAL })
     setIntroduccion('')
-    setSecciones([{ ...SECCION_INICIAL }])
+    setSecciones([crearSeccion()])
+
+    setArchivoPortada(null)
+    setVistaPortada('')
+
+    if (inputPortadaRef.current) {
+      inputPortadaRef.current.value = ''
+    }
+
     setError('')
   }
+
+  // ---------- Guardar y eliminar ----------
 
   const guardarNoticia = async (e) => {
     e.preventDefault()
@@ -134,30 +280,52 @@ function GestionNoticias() {
       return
     }
 
-    if (!tarjetaForm.imagenPortada.trim()) {
-      setError('Ingresa la URL de la imagen de portada.')
+    if (!archivoPortada && !tarjetaForm.imagenPortada.trim()) {
+      setError('Selecciona una imagen de portada.')
       return
-    }
-
-    const payloadDTO = {
-      tarjeta: {
-        ...tarjetaForm,
-        titulo: tarjetaForm.titulo.trim(),
-        slug: tarjetaForm.slug.trim()
-      },
-      articulo: {
-        introduccion,
-        secciones: secciones
-          .filter((seccion) => seccion.contenido.trim() !== '')
-          .map((seccion) => ({
-            ...seccion,
-            tipo: seccion.tipo.toLowerCase()
-          }))
-      }
     }
 
     try {
       setGuardando(true)
+
+      // 1. Subir la portada si se eligió una nueva
+      let imagenPortada = tarjetaForm.imagenPortada
+
+      if (archivoPortada) {
+        imagenPortada = await noticiaApi.subirImagen(archivoPortada)
+      }
+
+      // 2. Subir las imágenes de los bloques que tengan un archivo nuevo
+      const seccionesConImagen = await Promise.all(
+        secciones.map(async (seccion) => {
+          if (seccion.tipo === 'imagen' && seccion.archivo) {
+            const url = await noticiaApi.subirImagen(seccion.archivo)
+            return { ...seccion, contenido: url }
+          }
+
+          return seccion
+        })
+      )
+
+      // 3. Armar los datos que espera Spring Boot
+      const payloadDTO = {
+        tarjeta: {
+          ...tarjetaForm,
+          imagenPortada,
+          titulo: tarjetaForm.titulo.trim(),
+          slug: tarjetaForm.slug.trim()
+        },
+        articulo: {
+          introduccion,
+          secciones: seccionesConImagen
+            .filter((seccion) => seccion.contenido.trim() !== '')
+            .map((seccion) => ({
+              tipo: seccion.tipo.toLowerCase(),
+              contenido: seccion.contenido,
+              caption: seccion.caption
+            }))
+        }
+      }
 
       if (seleccionada) {
         await noticiaApi.updateNoticia(seleccionada.id, payloadDTO)
@@ -198,6 +366,9 @@ function GestionNoticias() {
       setGuardando(false)
     }
   }
+
+  // Portada que se muestra en la vista previa del formulario
+  const portadaMostrada = vistaPortada || tarjetaForm.imagenPortada
 
   return (
     <div className="container py-4">
@@ -376,30 +547,50 @@ function GestionNoticias() {
                   </div>
                 </div>
 
+                {/* Imagen de portada (se elige desde el equipo) */}
                 <div className="mb-3">
-                  <label className="form-label small fw-bold">URL de imagen de portada</label>
+                  <label className="form-label small fw-bold">Imagen de portada</label>
+
                   <input
-                    type="url"
-                    value={tarjetaForm.imagenPortada}
-                    onChange={(e) => cambiarTarjeta('imagenPortada', e.target.value)}
+                    ref={inputPortadaRef}
+                    type="file"
+                    accept="image/png, image/jpeg, image/gif, image/webp"
+                    onChange={seleccionarPortada}
                     className="form-control border-secondary"
-                    placeholder="https://..."
-                    required
                   />
-                  {tarjetaForm.imagenPortada && (
-                    <img
-                      src={tarjetaForm.imagenPortada}
-                      alt="Vista previa de portada"
-                      className="mt-2 rounded border"
-                      style={{ maxWidth: '150px', maxHeight: '120px', objectFit: 'cover' }}
-                      onError={(e) => { e.currentTarget.style.display = 'none' }}
-                      onLoad={(e) => { e.currentTarget.style.display = 'block' }}
-                    />
-                  )}
+
                   <small className="text-muted d-block mt-1">
-                    Por ahora se utiliza una URL. La subida de archivos desde el computador
-                    se incorporará cuando creemos el endpoint de imágenes en Spring Boot.
+                    Formatos: JPG, PNG, GIF o WEBP. Tamaño máximo: 5 MB.
                   </small>
+
+                  {portadaMostrada && (
+                    <div className="mt-2 d-flex align-items-center gap-3">
+                      <img
+                        src={portadaMostrada}
+                        alt="Vista previa de portada"
+                        className="rounded border"
+                        style={{ maxWidth: '150px', maxHeight: '120px', objectFit: 'cover' }}
+                        onError={(e) => { e.currentTarget.style.display = 'none' }}
+                        onLoad={(e) => { e.currentTarget.style.display = 'block' }}
+                      />
+
+                      <div>
+                        <div className="small text-muted mb-1">
+                          {archivoPortada
+                            ? `Imagen nueva: ${archivoPortada.name}`
+                            : 'Portada actual'}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={quitarPortada}
+                          className="btn btn-sm btn-outline-danger fw-bold"
+                        >
+                          Quitar imagen
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mb-3">
@@ -462,62 +653,85 @@ function GestionNoticias() {
                     </div>
                   </div>
 
-                  {secciones.map((seccion, indice) => (
-                    <div key={indice} className="card p-2 mb-2 border-secondary bg-white">
-                      <div className="d-flex justify-content-between align-items-center mb-2">
-                        <span className="badge bg-dark text-uppercase">
-                          {seccion.tipo} #{indice + 1}
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-danger py-0 px-2 fw-bold"
-                          onClick={() => eliminarSeccion(indice)}
-                        >
-                          Eliminar
-                        </button>
-                      </div>
+                  {secciones.map((seccion, indice) => {
+                    const imagenSeccion = seccion.vista || seccion.contenido
 
-                      {seccion.tipo === 'imagen' ? (
-                        <>
-                          <label className="form-label small">URL de la imagen</label>
-                          <input
-                            type="url"
+                    return (
+                      <div key={seccion.id} className="card p-2 mb-2 border-secondary bg-white">
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <span className="badge bg-dark text-uppercase">
+                            {seccion.tipo} #{indice + 1}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger py-0 px-2 fw-bold"
+                            onClick={() => eliminarSeccion(indice)}
+                          >
+                            Eliminar
+                          </button>
+                        </div>
+
+                        {seccion.tipo === 'imagen' ? (
+                          <>
+                            <label className="form-label small">Imagen del artículo</label>
+
+                            <input
+                              key={`${seccion.id}-${seccion.claveInput}`}
+                              type="file"
+                              accept="image/png, image/jpeg, image/gif, image/webp"
+                              onChange={(e) => seleccionarImagenSeccion(indice, e)}
+                              className="form-control form-control-sm border-secondary mb-2"
+                            />
+
+                            {imagenSeccion && (
+                              <div className="mb-2">
+                                <img
+                                  src={imagenSeccion}
+                                  alt={seccion.caption || 'Imagen del artículo'}
+                                  className="img-fluid rounded mb-2 d-block"
+                                  style={{ maxHeight: '180px', objectFit: 'contain' }}
+                                />
+
+                                <div className="small text-muted mb-1">
+                                  {seccion.archivo
+                                    ? `Imagen nueva: ${seccion.archivo.name}`
+                                    : 'Imagen actual'}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-danger py-0 px-2 fw-bold"
+                                  onClick={() => quitarImagenSeccion(indice)}
+                                >
+                                  Quitar imagen
+                                </button>
+                              </div>
+                            )}
+
+                            <input
+                              type="text"
+                              value={seccion.caption || ''}
+                              onChange={(e) => cambiarSeccion(indice, 'caption', e.target.value)}
+                              className="form-control form-control-sm border-secondary"
+                              placeholder="Pie de foto opcional..."
+                            />
+                          </>
+                        ) : (
+                          <textarea
                             value={seccion.contenido}
                             onChange={(e) => cambiarSeccion(indice, 'contenido', e.target.value)}
-                            className="form-control form-control-sm border-secondary mb-2"
-                            placeholder="https://..."
-                          />
-                          {seccion.contenido && (
-                            <img
-                              src={seccion.contenido}
-                              alt={seccion.caption || 'Imagen del artículo'}
-                              className="img-fluid rounded mb-2"
-                              style={{ maxHeight: '180px', objectFit: 'contain' }}
-                            />
-                          )}
-                          <input
-                            type="text"
-                            value={seccion.caption || ''}
-                            onChange={(e) => cambiarSeccion(indice, 'caption', e.target.value)}
                             className="form-control form-control-sm border-secondary"
-                            placeholder="Pie de foto opcional..."
+                            rows={seccion.tipo === 'parrafo' ? 3 : 1}
+                            placeholder={
+                              seccion.tipo === 'parrafo'
+                                ? 'Escribe el párrafo...'
+                                : 'Escribe el subtítulo...'
+                            }
                           />
-                        </>
-                      ) : (
-                        <textarea
-                          value={seccion.contenido}
-                          onChange={(e) => cambiarSeccion(indice, 'contenido', e.target.value)}
-                          className="form-control form-control-sm border-secondary"
-                          rows={seccion.tipo === 'parrafo' ? 3 : 1}
-                          placeholder={
-                            seccion.tipo === 'parrafo'
-                              ? 'Escribe el párrafo...'
-                              : 'Escribe el subtítulo...'
-                          }
-                        />
-                      )}
-                    </div>
-                  ))}
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
 
                 <div className="d-grid gap-2 mt-4">
@@ -527,11 +741,16 @@ function GestionNoticias() {
                     className="btn text-white fw-bold py-2"
                     style={{ backgroundColor: '#5d4037' }}
                   >
-                    {guardando
-                      ? 'Guardando...'
-                      : seleccionada
-                        ? 'Guardar cambios'
-                        : 'Publicar noticia'}
+                    {guardando ? (
+                      <>
+                        <span className="spinner-border spinner-border-sm me-2" />
+                        Guardando...
+                      </>
+                    ) : seleccionada ? (
+                      'Guardar cambios'
+                    ) : (
+                      'Publicar noticia'
+                    )}
                   </button>
 
                   {seleccionada && (

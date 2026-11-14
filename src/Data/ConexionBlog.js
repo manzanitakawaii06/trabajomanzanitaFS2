@@ -1,5 +1,5 @@
-
 const API_URL = 'http://localhost:8080/api/noticias';
+const API_IMAGENES = 'http://localhost:8080/api/archivos/imagen';
 
 // Convierte la respuesta de Spring Boot al formato que utiliza React.
 const adaptarNoticia = (noticia) => {
@@ -75,6 +75,30 @@ export const noticiaApi = {
     const data = await leerRespuesta(response);
 
     return adaptarNoticia(data);
+  },
+
+  // Subir una imagen al servidor y devolver su URL.
+  subirImagen: async (archivo) => {
+    if (!archivo) {
+      throw new Error('Debes seleccionar una imagen');
+    }
+
+    const formData = new FormData();
+    formData.append('archivo', archivo);
+
+    // No se define Content-Type: el navegador lo agrega solo con el boundary.
+    const response = await fetch(API_IMAGENES, {
+      method: 'POST',
+      body: formData
+    });
+
+    const data = await leerRespuesta(response);
+
+    if (!data?.url) {
+      throw new Error('El servidor no devolvió la dirección de la imagen');
+    }
+
+    return data.url;
   },
 
   // Crear una noticia.

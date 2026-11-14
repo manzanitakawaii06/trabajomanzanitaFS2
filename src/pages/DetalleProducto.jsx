@@ -6,7 +6,7 @@ import { productApi } from '../Data/ConexionProducto'
 function DetalleProducto({ onAgregarAlCarro }) {
   // El parámetro de la URL ahora es el nombre del producto
   const { id } = useParams() // Nota: Aunque se llame 'id' en el router, ahora contiene el nombre
-  
+
   const [producto, setProducto] = useState(null)
   const [loading, setLoading] = useState(true)
   const [cantidad, setCantidad] = useState(1)
@@ -17,7 +17,7 @@ function DetalleProducto({ onAgregarAlCarro }) {
         setLoading(true)
         // 1. Obtenemos todos los productos desde la API
         const listaProductos = await productApi.getProducts() || []
-        
+
         // 2. Decodificamos el nombre que viene por la URL
         const nombreBusqueda = decodeURIComponent(id || '').trim().toLowerCase()
 
@@ -59,7 +59,7 @@ function DetalleProducto({ onAgregarAlCarro }) {
     )
   }
 
-  const handleAgregarCantidad = () => {
+  const handleAgregarCantidad = async () => {
     const stockDisponible = Number(producto.stock) || 0
 
     // Validamos si el stock es 0 o si la cantidad seleccionada supera el stock disponible
@@ -73,9 +73,8 @@ function DetalleProducto({ onAgregarAlCarro }) {
       return
     }
 
-    // Si pasa la validación, agregamos al carro y mostramos el mensaje de éxito real
-    onAgregarAlCarro(producto, cantidad)
-    alert(`¡Se han añadido ${cantidad} unidad(es) al carrito!`)
+    // App.jsx muestra el mensaje de éxito o de error según lo que responda el sistema.
+    await onAgregarAlCarro(producto, cantidad)
   }
 
   const imagenSrc = producto.imagen || producto.imagenPath || 'https://via.placeholder.com/400'
@@ -84,18 +83,18 @@ function DetalleProducto({ onAgregarAlCarro }) {
     <div className="container py-5">
       {/* Migas de pan */}
       <nav className="mb-4 small">
-        <Link to="/" className="text-decoration-none text-muted">Home</Link> / 
-        <Link to="/Ventas" className="text-decoration-none text-muted"> Catálogo</Link> / 
+        <Link to="/" className="text-decoration-none text-muted">Home</Link> /
+        <Link to="/Ventas" className="text-decoration-none text-muted"> Catálogo</Link> /
         <span className="text-dark fw-bold"> {producto.nombre}</span>
       </nav>
 
       <div className="row g-5 align-items-center">
         <div className="col-12 col-lg-6">
           <div className="card border-secondary shadow-sm mb-3" style={{ backgroundColor: '#fce4ec' }}>
-            <img 
-              src={imagenSrc} 
-              alt={producto.nombre} 
-              className="img-fluid rounded border-bottom border-secondary" 
+            <img
+              src={imagenSrc}
+              alt={producto.nombre}
+              className="img-fluid rounded border-bottom border-secondary"
               style={{ maxHeight: '420px', width: '100%', objectFit: 'cover' }}
             />
           </div>
@@ -122,7 +121,7 @@ function DetalleProducto({ onAgregarAlCarro }) {
             <Contador cantidad={cantidad} onCambiar={setCantidad} />
           </div>
 
-          <button 
+          <button
             onClick={handleAgregarCantidad}
             className="btn text-white w-100 py-3 fw-bold shadow-sm"
             style={{ backgroundColor: '#5d4037', border: '1px solid #fce4ec' }}

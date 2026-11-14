@@ -1,11 +1,12 @@
-
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { productApi } from '../Data/ConexionProducto'
 import {
   validarProducto,
   validarCategoria
 } from '../validaciones/validacionesProductos'
 import { useNavigate } from 'react-router-dom'
+
+const TAMANO_MAXIMO_IMAGEN = 5 * 1024 * 1024 // 5 MB
 
 function GestionInventario() {
   const navigate = useNavigate()
@@ -27,9 +28,24 @@ function GestionInventario() {
     imagen: ''
   })
 
+  // Imagen elegida desde el equipo (todavía no subida al servidor)
+  const [archivoImagen, setArchivoImagen] = useState(null)
+  const [vistaPrevia, setVistaPrevia] = useState('')
+  const [subiendo, setSubiendo] = useState(false)
+  const inputArchivoRef = useRef(null)
+
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState(null)
   const [nombreCategoria, setNombreCategoria] = useState('')
   const [nombreAnterior, setNombreAnterior] = useState('')
+
+  // Liberar la vista previa temporal cuando cambia o se desmonta
+  useEffect(() => {
+    return () => {
+      if (vistaPrevia) {
+        URL.revokeObjectURL(vistaPrevia)
+      }
+    }
+  }, [vistaPrevia])
 
   // Cargar productos y categorías desde Spring Boot
   const cargarDatos = async () => {
@@ -69,11 +85,53 @@ function GestionInventario() {
     }))
   }
 
+  // Elegir una imagen desde el equipo
+  const handleSeleccionarImagen = (e) => {
+    const archivo = e.target.files?.[0]
+
+    if (!archivo) return
+
+    if (!archivo.type.startsWith('image/')) {
+      alert('El archivo seleccionado no es una imagen.')
+      e.target.value = ''
+      return
+    }
+
+    if (archivo.size > TAMANO_MAXIMO_IMAGEN) {
+      alert('La imagen no puede pesar más de 5 MB.')
+      e.target.value = ''
+      return
+    }
+
+    setArchivoImagen(archivo)
+    setVistaPrevia(URL.createObjectURL(archivo))
+  }
+
+  // Quitar la imagen (la elegida y la que ya tenía el producto)
+  const handleQuitarImagen = () => {
+    setArchivoImagen(null)
+    setVistaPrevia('')
+
+    setFormProducto(prev => ({
+      ...prev,
+      imagen: ''
+    }))
+
+    if (inputArchivoRef.current) {
+      inputArchivoRef.current.value = ''
+    }
+  }
+
   // Guardar o modificar un producto
   const handleSubmitProducto = async (e) => {
     e.preventDefault()
 
-    const error = validarProducto(formProducto)
+    // Si se eligió un archivo, la imagen cuenta como presente
+    // aunque todavía no se haya subido al servidor.
+    const error = validarProducto({
+      ...formProducto,
+      imagen: formProducto.imagen || (archivoImagen ? archivoImagen.name : '')
+    })
 
     if (error) {
       alert(error)
@@ -81,8 +139,18 @@ function GestionInventario() {
     }
 
     try {
+      setSubiendo(true)
+
+      // Si se eligió una imagen nueva, se sube primero y se usa su URL
+      let urlImagen = formProducto.imagen
+
+      if (archivoImagen) {
+        urlImagen = await productApi.subirImagen(archivoImagen)
+      }
+
       const payload = {
         ...formProducto,
+        imagen: urlImagen,
         precio: Number(formProducto.precio),
         stock: Number(formProducto.stock)
       }
@@ -100,6 +168,8 @@ function GestionInventario() {
     } catch (err) {
       console.error('Error al guardar producto:', err)
       alert(`Ocurrió un error: ${err.message || 'Error en la solicitud'}`)
+    } finally {
+      setSubiendo(false)
     }
   }
 
@@ -119,6 +189,13 @@ function GestionInventario() {
       imagen: ''
     })
 
+    setArchivoImagen(null)
+    setVistaPrevia('')
+
+    if (inputArchivoRef.current) {
+      inputArchivoRef.current.value = ''
+    }
+
     setModoEdicionProd(false)
     setIdEditandoProd(null)
   }
@@ -137,6 +214,13 @@ function GestionInventario() {
       descripcion: prod.descripcion || '',
       imagen: prod.imagen || ''
     })
+
+    setArchivoImagen(null)
+    setVistaPrevia('')
+
+    if (inputArchivoRef.current) {
+      inputArchivoRef.current.value = ''
+    }
 
     window.scrollTo({
       top: 0,
@@ -239,6 +323,9 @@ function GestionInventario() {
       )
     }
   }
+
+  // Imagen que se muestra en la vista previa del formulario
+  const imagenMostrada = vistaPrevia || formProducto.imagen
 
   return (
     <div className="container py-5">
@@ -424,44 +511,59 @@ function GestionInventario() {
                     />
                   </div>
 
-                  {/* URL de imagen */}
+                  {/* Imagen del producto (se elige desde el equipo) */}
                   <div className="col-12">
                     <label
                       className="form-label small fw-bold"
                       style={{ color: '#5d4037' }}
                     >
-                      URL de la Imagen del Producto
+                      Imagen del Producto
                     </label>
 
                     <input
-                      type="url"
-                      name="imagen"
-                      value={formProducto.imagen}
-                      onChange={handleFormProductoChange}
+                      ref={inputArchivoRef}
+                      type="file"
+                      accept="image/png, image/jpeg, image/gif, image/webp"
+                      onChange={handleSeleccionarImagen}
                       className="form-control border-secondary"
-                      placeholder="https://ejemplo.com/imagen.jpg"
                     />
 
-                    {formProducto.imagen && (
+                    <div className="form-text">
+                      Formatos: JPG, PNG, GIF o WEBP. Tamaño máximo: 5 MB.
+                    </div>
+
+                    {imagenMostrada && (
                       <div className="mt-3 d-flex align-items-center gap-3">
                         <img
-                          src={formProducto.imagen}
+                          src={imagenMostrada}
                           alt="Vista previa del producto"
                           onError={(e) => {
                             e.currentTarget.style.display = 'none'
                           }}
                           style={{
-                            width: '70px',
-                            height: '70px',
+                            width: '90px',
+                            height: '90px',
                             objectFit: 'cover',
                             borderRadius: '10px'
                           }}
                           className="border border-secondary shadow-sm"
                         />
 
-                        <span className="small text-muted">
-                          Vista previa de la imagen
-                        </span>
+                        <div>
+                          <div className="small text-muted mb-1">
+                            {archivoImagen
+                              ? `Imagen nueva: ${archivoImagen.name}`
+                              : 'Imagen actual del producto'}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={handleQuitarImagen}
+                            className="btn btn-sm btn-outline-danger fw-bold"
+                          >
+                            Quitar imagen
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -489,11 +591,18 @@ function GestionInventario() {
                       type="submit"
                       className="btn text-white fw-bold px-4"
                       style={{ backgroundColor: '#5d4037' }}
-                      disabled={categorias.length === 0}
+                      disabled={categorias.length === 0 || subiendo}
                     >
-                      {modoEdicionProd
-                        ? 'Actualizar Producto'
-                        : 'Guardar Producto'}
+                      {subiendo ? (
+                        <>
+                          <span className="spinner-border spinner-border-sm me-2" />
+                          Guardando...
+                        </>
+                      ) : modoEdicionProd ? (
+                        'Actualizar Producto'
+                      ) : (
+                        'Guardar Producto'
+                      )}
                     </button>
 
                     {modoEdicionProd && (
@@ -501,6 +610,7 @@ function GestionInventario() {
                         type="button"
                         onClick={limpiarFormProducto}
                         className="btn btn-secondary fw-bold px-4"
+                        disabled={subiendo}
                       >
                         Cancelar
                       </button>
