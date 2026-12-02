@@ -1,155 +1,61 @@
-
-import { useEffect, useState, useRef } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import TablaProductos, { formatear } from '../components/TablaProductos'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { formatear } from '../components/TablaProductos'
 
 const API_URL = 'http://localhost:8080/api/ordenes'
 
 function ResultadoPago({ onVaciarCarrito, usuarioLogueado }) {
-  const { state } = useLocation()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
-  const [correoEnviado, setCorreoEnviado] = useState(false)
-  const [ticketGenerado, setTicketGenerado] = useState('')
-  const [estadoProceso, setEstadoProceso] = useState('procesando')
-  const [errorProceso, setErrorProceso] = useState('')
+  // Webpay → backend → esta página: /resultado-pago?orden=AW-XXXXXXXX
+  const codigo = searchParams.get('orden')
 
-  const procesadoRef = useRef(false)
+  const [orden, setOrden] = useState(null)
+  const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState('')
 
-  const cliente = state?.cliente || {}
-  const tarjeta = state?.tarjeta || {}
-  const items = state?.items || []
-  const total = state?.total || 0
-  const nroCompra = state?.nroCompra || ''
-
-  // Comprobar si se ingresaron datos de tarjeta.
-  const camposTarjeta = [
-    tarjeta.numeroTarjeta,
-    tarjeta.nombreTitular,
-    tarjeta.rut,
-    tarjeta.expiracion,
-    tarjeta.cvv
-  ]
-
-  const tarjetaVacia = camposTarjeta.every(
-    campo => !String(campo || '').trim()
-  )
-
-  const exito = !tarjetaVacia
+  // Guardamos la función en una ref para no volver a consultar en cada render.
+  const vaciarRef = useRef(onVaciarCarrito)
+  vaciarRef.current = onVaciarCarrito
+  const carritoVaciadoRef = useRef(false)
 
   useEffect(() => {
-    const procesarCompra = async () => {
-      if (!state || !exito || procesadoRef.current) {
+    const cargarOrden = async () => {
+      if (!codigo) {
+        setError('No pudimos confirmar el resultado de tu pago.')
+        setCargando(false)
         return
       }
 
-      procesadoRef.current = true
-
       try {
-        // 1. Obtener el usuario que inició sesión.
-        let usuarioActivo = usuarioLogueado
-
-        if (!usuarioActivo) {
-          const guardado = localStorage.getItem('usuarioLogueado')
-
-          if (guardado) {
-            try {
-              usuarioActivo = JSON.parse(guardado)
-            } catch {
-              usuarioActivo = null
-            }
-          }
-        }
-
-        const usuarioId =
-          usuarioActivo?.id ??
-          usuarioActivo?.usuarioId ??
-          usuarioActivo?.userId
-
-        if (!usuarioId) {
-          throw new Error(
-            'No se pudo identificar al usuario. Cierra sesión e inicia sesión nuevamente.'
-          )
-        }
-
-        // 2. Preparar los datos que espera Spring Boot.
-        const datosEntrega = {
-          nombreCliente: cliente.nombre || '',
-          apellidoCliente: cliente.apellidos || '',
-          correoCliente: cliente.correo || '',
-          calle: cliente.calle || '',
-          departamento: cliente.departamento || '',
-          region: cliente.region || '',
-          comuna: cliente.comuna || '',
-          indicaciones: cliente.indicaciones || ''
-        }
-
-        // 3. Registrar la compra en Spring Boot.
         const respuesta = await fetch(
-          `${API_URL}/usuario/${usuarioId}/checkout`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(datosEntrega)
-          }
+          `${API_URL}/codigo/${encodeURIComponent(codigo)}`
         )
-
-        const texto = await respuesta.text()
-
-        let orden = null
-
-        try {
-          orden = texto ? JSON.parse(texto) : null
-        } catch {
-          orden = null
-        }
 
         if (!respuesta.ok) {
-          throw new Error(
-            typeof orden === 'string'
-              ? orden
-              : orden?.message ||
-                texto ||
-                'No se pudo registrar la compra.'
-          )
+          throw new Error('No se encontró la orden.')
         }
 
-        if (!orden || !orden.id) {
-          throw new Error(
-            'El servidor respondió, pero no devolvió los datos de la orden.'
-          )
+        const datos = await respuesta.json()
+        setOrden(datos)
+
+        // Pago aprobado: el backend ya vació el carrito de la cuenta;
+        // aquí se limpia también el carrito guardado en el navegador.
+        if (datos.estadoPago === 'aprobado' && !carritoVaciadoRef.current) {
+          carritoVaciadoRef.current = true
+          vaciarRef.current?.()
         }
-
-        // 4. Mostrar el código real generado por Spring Boot.
-        setTicketGenerado(
-          orden.codigoOrden || `ORDEN-${orden.id}`
-        )
-
-        // 5. Vaciar el carrito local después del checkout exitoso.
-        onVaciarCarrito?.()
-
-        setEstadoProceso('exito')
-
-      } catch (error) {
-        console.error('Error al registrar la compra:', error)
-
-        setErrorProceso(
-          error.message || 'Ocurrió un error al procesar la compra.'
-        )
-
-        setEstadoProceso('error')
+      } catch (e) {
+        console.error('Error al consultar la orden:', e)
+        setError(e.message || 'Ocurrió un error al consultar la orden.')
+      } finally {
+        setCargando(false)
       }
     }
 
-    procesarCompra()
-  }, [state, exito, usuarioLogueado, cliente, onVaciarCarrito])
-
-  // Si alguien entra directamente sin los datos de compra.
-  if (!state) {
-    return <Navigate to="/" replace />
-  }
+    cargarOrden()
+  }, [codigo])
 
   const dato = (label, valor) => (
     <div className="mb-2">
@@ -158,182 +64,146 @@ function ResultadoPago({ onVaciarCarrito, usuarioLogueado }) {
     </div>
   )
 
-  let usuarioEnPantalla = usuarioLogueado
-
-  if (!usuarioEnPantalla) {
-    try {
-      const guardado = localStorage.getItem('usuarioLogueado')
-
-      if (guardado) {
-        usuarioEnPantalla = JSON.parse(guardado)
-      }
-    } catch {
-      usuarioEnPantalla = null
-    }
-  }
+  const aprobado = orden?.estadoPago === 'aprobado'
+  const rechazado = orden?.estadoPago === 'rechazado'
+  const pendiente = orden?.estadoPago === 'pendiente'
 
   return (
     <div className="container py-5">
       <div className="row justify-content-center">
         <div className="col-12 col-lg-10">
-
           <div
             className="card text-dark shadow-lg border-secondary p-4"
             style={{ backgroundColor: '#fce4ec' }}
           >
+            {cargando && (
+              <div className="alert alert-info">
+                <h2 className="mb-1">Confirmando tu pago...</h2>
+                <p className="mb-0">No cierres esta página.</p>
+              </div>
+            )}
 
-            {/* Compra sin datos de tarjeta */}
-            {tarjetaVacia && (
+            {!cargando && error && (
               <div className="alert alert-danger">
-                <h2 className="mb-1">
-                  No se pudo realizar el pago.
-                </h2>
+                <h2 className="mb-1">No pudimos confirmar tu pago.</h2>
+                <p className="mb-0">{error}</p>
+                <p className="mt-2 mb-0">
+                  Tu carrito sigue guardado. Revisa “Mis compras” antes de volver a intentarlo.
+                </p>
+              </div>
+            )}
 
+            {aprobado && (
+              <div className="alert alert-success">
+                <h2 className="mb-1">¡Pago aprobado!</h2>
+                <p className="mb-0 fw-semibold">
+                  N° de orden: {orden.codigoOrden}
+                </p>
+              </div>
+            )}
+
+            {rechazado && (
+              <div className="alert alert-danger">
+                <h2 className="mb-1">El pago no se realizó.</h2>
                 <p className="mb-0">
-                  Los datos de la tarjeta estaban vacíos.
+                  Fue rechazado, anulado o se agotó el tiempo en Webpay. No se hizo ningún cobro.
                   Tu carrito sigue guardado.
                 </p>
               </div>
             )}
 
-            {/* Compra en proceso */}
-            {!tarjetaVacia && estadoProceso === 'procesando' && (
-              <div className="alert alert-info">
-                <h2 className="mb-1">
-                  Procesando compra...
-                </h2>
-
+            {pendiente && (
+              <div className="alert alert-warning">
+                <h2 className="mb-1">Tu pago está pendiente.</h2>
                 <p className="mb-0">
-                  Estamos registrando tu orden. No cierres esta página.
+                  Todavía no recibimos la confirmación de Webpay. Actualiza esta página en unos segundos.
                 </p>
               </div>
             )}
 
-            {/* Compra registrada correctamente */}
-            {estadoProceso === 'exito' && (
-              <div className="alert alert-success">
-                <h2 className="mb-1">
-                  Ticket / N° Orden: {ticketGenerado}
-                </h2>
-
-                <p className="mb-0 fw-semibold">
-                  Se ha registrado tu compra con éxito.
-                  N° {nroCompra}
-                </p>
-              </div>
-            )}
-
-            {/* Error al registrar la compra */}
-            {estadoProceso === 'error' && (
-              <div className="alert alert-danger">
-                <h2 className="mb-1">
-                  No se pudo registrar tu compra.
-                </h2>
-
-                <p className="mb-0">
-                  {errorProceso}
-                </p>
-
-                <p className="mt-2 mb-0">
-                  No se ha vaciado tu carrito local.
-                  Comprueba el estado de la orden antes de volver a intentarlo.
-                </p>
-              </div>
-            )}
-
-            {(tarjetaVacia || estadoProceso === 'error') && (
+            {(error || rechazado) && (
               <div className="mb-4 d-print-none">
                 <button
                   className="btn btn-danger fw-bold px-4 py-2"
-                  onClick={() =>
-                    navigate('/carrito', {
-                      state: { cliente }
-                    })
-                  }
+                  onClick={() => navigate('/carrito')}
                 >
                   VOLVER AL CARRITO
                 </button>
               </div>
             )}
 
-            <div className="row mt-2">
-
-              <div className="col-md-6">
-                {dato('Nombre', cliente.nombre)}
-                {dato('Apellidos', cliente.apellidos)}
-                {dato('Correo', cliente.correo)}
-
-                <div className="mb-2">
-                  <div className="fw-semibold">
-                    Estado de sesión
+            {orden && (
+              <>
+                <div className="row mt-2">
+                  <div className="col-md-6">
+                    {dato('Nombre', orden.nombreCliente)}
+                    {dato('Apellidos', orden.apellidoCliente)}
+                    {dato('Correo', orden.correoCliente)}
+                    {dato('Estado del pago', orden.estadoPago)}
+                    {dato(
+                      'Sesión',
+                      usuarioLogueado
+                        ? `Logueado como: ${usuarioLogueado.nombre || ''} (${usuarioLogueado.email || ''})`
+                        : 'No logueado'
+                    )}
                   </div>
 
-                  <div>
-                    {usuarioEnPantalla
-                      ? `Logueado como: ${usuarioEnPantalla.nombre || ''} (${usuarioEnPantalla.email || usuarioEnPantalla.correo || ''})`
-                      : 'No logueado'}
+                  <div className="col-md-6">
+                    <h5 className="fw-bold">Dirección de entrega de los productos</h5>
+                    {dato('Calle', orden.calle)}
+                    {dato('Departamento (opcional)', orden.departamento)}
+                    {dato('Región', orden.region)}
+                    {dato('Comuna', orden.comuna)}
+                    {dato('Indicaciones', orden.indicaciones)}
                   </div>
                 </div>
-              </div>
 
-              <div className="col-md-6">
-                <h5 className="fw-bold">
-                  Dirección de entrega de los productos
-                </h5>
+                <div className="table-responsive mt-3">
+                  <table className="table table-bordered align-middle bg-white">
+                    <thead className="table-light">
+                      <tr>
+                        <th>Producto</th>
+                        <th className="text-center">Cantidad</th>
+                        <th className="text-end">Precio unitario</th>
+                        <th className="text-end">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(orden.detalles || []).map((d, i) => (
+                        <tr key={d.id ?? i}>
+                          <td className="fw-semibold">{d.nombreProducto}</td>
+                          <td className="text-center">{d.cantidad}</td>
+                          <td className="text-end">{formatear(d.precioUnitario)}</td>
+                          <td className="text-end fw-bold">{formatear(d.subtotal)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-                {dato('Calle', cliente.calle)}
-                {dato('Departamento (opcional)', cliente.departamento)}
-                {dato('Región', cliente.region)}
-                {dato('Comuna', cliente.comuna)}
-                {dato('Indicaciones', cliente.indicaciones)}
-              </div>
+                <h3 className="fw-bold mt-3">
+                  {aprobado ? 'Total pagado:' : 'Total a pagar:'} {formatear(orden.total)}
+                </h3>
+              </>
+            )}
 
-            </div>
-
-            <div className="mt-3">
-              <TablaProductos items={items} />
-            </div>
-
-            <h3 className="fw-bold mt-4">
-              {estadoProceso === 'exito'
-                ? 'Total pagado:'
-                : 'Total a pagar:'} {' '}
-              {formatear(total)}
-            </h3>
-
-            {estadoProceso === 'exito' && (
-              <div className="d-flex gap-2 mt-3 d-print-none">
-
-                <button
-                  className="btn btn-dark fw-bold"
-                  onClick={() => window.print()}
-                >
+            <div className="d-flex gap-2 mt-3 d-print-none">
+              {aprobado && (
+                <button className="btn btn-dark fw-bold" onClick={() => window.print()}>
                   Imprimir boleta en PDF
                 </button>
+              )}
 
-                <button
-                  className="btn btn-outline-dark fw-bold"
-                  onClick={() => setCorreoEnviado(true)}
-                >
-                  Enviar boleta por email
-                </button>
+              {aprobado && (
+                <Link to="/MisCompras" className="btn btn-outline-dark fw-bold">
+                  Ver mis compras
+                </Link>
+              )}
 
-                <button
-                  className="btn btn-primary fw-bold ms-auto"
-                  onClick={() => navigate('/')}
-                >
-                  Volver al Inicio
-                </button>
-
-              </div>
-            )}
-
-            {correoEnviado && estadoProceso === 'exito' && (
-              <div className="alert alert-info mt-3 d-print-none">
-                La función de envío por correo todavía no está conectada.
-              </div>
-            )}
-
+              <button className="btn btn-primary fw-bold ms-auto" onClick={() => navigate('/')}>
+                Volver al Inicio
+              </button>
+            </div>
           </div>
         </div>
       </div>

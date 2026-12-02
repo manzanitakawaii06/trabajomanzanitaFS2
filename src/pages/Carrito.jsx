@@ -2,18 +2,28 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import TablaProductos, { formatear } from '../components/TablaProductos'
 
+const API_PAGOS = 'http://localhost:8080/api/pagos/webpay'
+
 const REGIONES = {
   'Región Metropolitana de Santiago': ['Cerrillos', 'Santiago', 'Providencia', 'Las Condes', 'Ñuñoa', 'Maipú', 'La Florida', 'Puente Alto'],
   'Región de Valparaíso': ['Valparaíso', 'Viña del Mar', 'Quilpué', 'Villa Alemana'],
   'Región del Biobío': ['Concepción', 'Talcahuano', 'Los Ángeles', 'Chillán'],
 }
 
-const generarCodigoOrden = () => `ORDER${Math.floor(10000 + Math.random() * 90000)}`
+// Webpay pide que el navegador viaje a su página con un POST y el token.
+const irAWebpay = (url, token) => {
+  const form = document.createElement('form')
+  form.method = 'POST'
+  form.action = url
 
-const generarNroCompra = () => {
-  const hoy = new Date()
-  const fecha = `${hoy.getFullYear()}${String(hoy.getMonth() + 1).padStart(2, '0')}${String(hoy.getDate()).padStart(2, '0')}`
-  return `#${fecha}${Math.floor(100 + Math.random() * 900)}`
+  const input = document.createElement('input')
+  input.type = 'hidden'
+  input.name = 'token_ws'
+  input.value = token
+
+  form.appendChild(input)
+  document.body.appendChild(form)
+  form.submit()
 }
 
 function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
@@ -21,21 +31,13 @@ function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
 
   const [cliente, setCliente] = useState({
     nombre: usuarioLogueado?.nombre || '',
-    apellidos: usuarioLogueado?.apellidos || '',
+    apellidos: usuarioLogueado?.apellido || usuarioLogueado?.apellidos || '',
     correo: usuarioLogueado?.email || usuarioLogueado?.correo || '',
     calle: '',
     departamento: '',
     region: 'Región Metropolitana de Santiago',
     comuna: 'Cerrillos',
     indicaciones: '',
-  })
-
-  const [tarjetaForm, setTarjetaForm] = useState({
-    numeroTarjeta: '',
-    nombreTitular: '',
-    expiracion: '',
-    cvv: '',
-    rut: '',
   })
 
   const [errorForm, setErrorForm] = useState('')
@@ -52,12 +54,7 @@ function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
     })
   }
 
-  const handleTarjetaChange = (e) => {
-    const { name, value } = e.target
-    setTarjetaForm((prev) => ({ ...prev, [name]: value }))
-  }
-
-  const handlePagar = (e) => {
+  const handlePagar = async (e) => {
     e.preventDefault()
     setErrorForm('')
 
@@ -80,22 +77,64 @@ function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
       return
     }
 
+    const usuarioId =
+      usuarioLogueado?.id ??
+      usuarioLogueado?.usuarioId ??
+      usuarioLogueado?.userId
+
+    if (!usuarioId) {
+      setErrorForm('No se pudo identificar al usuario. Cierra sesión e inicia sesión nuevamente.')
+      return
+    }
+
     setProcesando(true)
 
-    setTimeout(() => {
-      // Enviamos todo a ResultadoPago, incluyendo los datos de la tarjeta para que allá se evalúe el éxito/error
-      navigate('/resultado-pago', {
-        state: {
-          cliente,
-          tarjeta: tarjetaForm,
-          items: carrito,
-          total: totalPagar,
-          codigoOrden: generarCodigoOrden(),
-          nroCompra: generarNroCompra(),
-        },
+    try {
+      // 1. El backend crea la orden pendiente y pide el token a Webpay.
+      const respuesta = await fetch(`${API_PAGOS}/usuario/${usuarioId}/crear`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombreCliente: cliente.nombre,
+          apellidoCliente: cliente.apellidos,
+          correoCliente: cliente.correo,
+          calle: cliente.calle,
+          departamento: cliente.departamento,
+          region: cliente.region,
+          comuna: cliente.comuna,
+          indicaciones: cliente.indicaciones,
+        }),
       })
+
+      const texto = await respuesta.text()
+      let datos = null
+
+      try {
+        datos = texto ? JSON.parse(texto) : null
+      } catch {
+        datos = null
+      }
+
+      if (!respuesta.ok) {
+        throw new Error(
+          typeof datos === 'string'
+            ? datos
+            : datos?.message || texto || 'No se pudo iniciar el pago.'
+        )
+      }
+
+      if (!datos?.token || !datos?.url) {
+        throw new Error('El servidor no devolvió los datos de pago.')
+      }
+
+      // 2. Se envía al cliente a la página de pago de Webpay.
+      irAWebpay(datos.url, datos.token)
+
+    } catch (error) {
+      console.error('Error al iniciar el pago:', error)
+      setErrorForm(error.message || 'No se pudo iniciar el pago.')
       setProcesando(false)
-    }, 800)
+    }
   }
 
   const campo = (name, label, { requerido = false, placeholder = '', type = 'text' } = {}) => (
@@ -148,7 +187,7 @@ function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
               <>
                 <p className="text-muted">
                   {usuarioLogueado
-                    ? 'Revisa tus productos y completa la información de entrega y pago'
+                    ? 'Revisa tus productos y completa la información de entrega. El pago se hace en Webpay.'
                     : 'Revisa tus productos. Para pagar necesitas iniciar sesión.'}
                 </p>
 
@@ -228,67 +267,14 @@ function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
                       />
                     </div>
 
-                    {/* TARJETA (SI SE DEJA VACÍA, RESULTADO DE PAGO DARÁ ERROR 100%) */}
+                    {/* El pago se hace en Webpay: aquí ya no se piden datos de tarjeta. */}
                     <div className="card mt-4 p-3 border-secondary bg-white">
-                      <h3 className="fw-bold mb-3 fs-5" style={{ color: '#5d4037' }}>Medio de Pago: Tarjeta Débito / Crédito</h3>
-                      <div className="row g-3">
-                        <div className="col-12 col-md-6">
-                          <label className="form-label small fw-bold">Número de Tarjeta</label>
-                          <input
-                            type="text"
-                            name="numeroTarjeta"
-                            className="form-control border-secondary"
-                            value={tarjetaForm.numeroTarjeta}
-                            onChange={handleTarjetaChange}
-                            placeholder="1234 5678 9012 3456"
-                          />
-                        </div>
-                        <div className="col-12 col-md-6">
-                          <label className="form-label small fw-bold">Nombre del Titular</label>
-                          <input
-                            type="text"
-                            name="nombreTitular"
-                            className="form-control border-secondary"
-                            value={tarjetaForm.nombreTitular}
-                            onChange={handleTarjetaChange}
-                            placeholder="Como figura en la tarjeta"
-                          />
-                        </div>
-                        <div className="col-12 col-md-4">
-                          <label className="form-label small fw-bold">RUN / RUT del Titular</label>
-                          <input
-                            type="text"
-                            name="rut"
-                            className="form-control border-secondary"
-                            value={tarjetaForm.rut}
-                            onChange={handleTarjetaChange}
-                            placeholder="12.345.678-K"
-                          />
-                        </div>
-                        <div className="col-6 col-md-4">
-                          <label className="form-label small fw-bold">Fecha Expiración</label>
-                          <input
-                            type="text"
-                            name="expiracion"
-                            className="form-control border-secondary"
-                            value={tarjetaForm.expiracion}
-                            onChange={handleTarjetaChange}
-                            placeholder="MM/AA"
-                          />
-                        </div>
-                        <div className="col-6 col-md-4">
-                          <label className="form-label small fw-bold">CVV</label>
-                          <input
-                            type="password"
-                            name="cvv"
-                            className="form-control border-secondary"
-                            value={tarjetaForm.cvv}
-                            onChange={handleTarjetaChange}
-                            placeholder="123"
-                            maxLength="4"
-                          />
-                        </div>
-                      </div>
+                      <h3 className="fw-bold mb-2 fs-5" style={{ color: '#5d4037' }}>Medio de pago: Webpay Plus</h3>
+                      <p className="mb-0 text-muted small">
+                        Al presionar “Pagar ahora” te llevaremos a Webpay para pagar con tarjeta de
+                        débito (Redcompra) o crédito. Tus datos de tarjeta se ingresan allá y nunca
+                        pasan por AnimeWord.
+                      </p>
                     </div>
 
                     <div className="text-end mt-4">
@@ -296,7 +282,7 @@ function Carrito({ carrito = [], onEliminarDelCarro, usuarioLogueado }) {
                         {procesando ? (
                           <>
                             <span className="spinner-border spinner-border-sm me-2" />
-                            Procesando...
+                            Redirigiendo a Webpay...
                           </>
                         ) : (
                           `Pagar ahora ${formatear(totalPagar)}`
