@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import TablaProductos, { formatear } from '../components/TablaProductos'
 
-const API_PAGOS = 'http://localhost:8080/api/pagos/webpay'
+// En producción se define VITE_API_URL (por ejemplo https://api.tutienda.cl)
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+const API_PAGOS = `${API_BASE}/api/pagos/webpay`
 
 const REGIONES = {
   'Región Metropolitana de Santiago': ['Cerrillos', 'Santiago', 'Providencia', 'Las Condes', 'Ñuñoa', 'Maipú', 'La Florida', 'Puente Alto'],

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { formatear } from '../components/TablaProductos'
 
-const API_URL = 'http://localhost:8080/api/ordenes'
+// En producción se define VITE_API_URL (por ejemplo https://api.tutienda.cl)
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+const API_URL = `${API_BASE}/api/ordenes`
 
 function ResultadoPago({ onVaciarCarrito, usuarioLogueado }) {
   const navigate = useNavigate()
