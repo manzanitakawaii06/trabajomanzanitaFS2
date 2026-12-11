@@ -18,35 +18,32 @@ function Login({ onLogin }) {
     const [errors, setErrors] = useState({})
     const [mensajeExito, setMensajeExito] = useState(false)
 
-    // Al cargar el componente, traemos el usuario fresco de PostgreSQL y las boletas de MongoDB
+    // Al cargar el componente, sincronizamos el usuario y sus órdenes desde Spring Boot (MySQL)
     useEffect(() => {
         const cargarDatosUsuario = async () => {
             try {
+                const token = localStorage.getItem('token')
                 const guardado = localStorage.getItem('usuarioLogueado')
-                if (guardado) {
+
+                if (token && guardado) {
                     const usuarioLocal = JSON.parse(guardado)
                     const email = usuarioLocal.email || usuarioLocal.correo
 
                     if (email) {
                         setCargandoHistorial(true)
-                        
-                        // 1. Obtenemos el usuario fresco desde PostgreSQL
-                        const usuarioFresquito = await userApi.getUserByEmail(email)
-                        setUsuarioActual(usuarioFresquito)
-                        localStorage.setItem('usuarioLogueado', JSON.stringify(usuarioFresquito))
 
-                        // 2. Traemos TODAS las boletas/documentos de MongoDB
-                        const todasLasBoletas = await documentoApi.listarDocumentos()
-                        
-                        // 3. Filtramos solo aquellas boletas cuyos tickets pertenezcan al historial del usuario
-                        const ticketsUsuario = usuarioFresquito.historialCompras || []
-                        
-                        const boletasDelUsuario = todasLasBoletas.filter(doc => {
-                            const ticketDoc = doc.tikect || doc._id
-                            return ticketsUsuario.includes(ticketDoc)
-                        })
+                        const usuarioActualizado = await userApi.getUserByEmail(email)
+                        setUsuarioActual(usuarioActualizado)
+                        localStorage.setItem('usuarioLogueado', JSON.stringify(usuarioActualizado))
 
-                        setHistorialDetallado(boletasDelUsuario)
+                        const todasLasOrdenes = await documentoApi.listarDocumentos()
+                        const ordenesDelUsuario = (Array.isArray(todasLasOrdenes) ? todasLasOrdenes : []).filter(
+                            (orden) =>
+                                orden.usuario?.id === usuarioActualizado.id ||
+                                orden.correoCliente?.toLowerCase() === email.toLowerCase()
+                        )
+
+                        setHistorialDetallado(ordenesDelUsuario)
                     }
                 }
             } catch (e) {
@@ -84,29 +81,29 @@ function Login({ onLogin }) {
         }
 
         try {
-            const resultado = await userApi.login(formData.correo, formData.password)
-            const usuarrio = await userApi.getUserByEmail(formData.correo)
-            
-            if (resultado) {
-                const esAdmin = usuarrio.rol === 'administrador'
+            const usuarioAutenticado = await userApi.login(formData.correo, formData.password)
+
+            if (usuarioAutenticado) {
+                const rol = usuarioAutenticado.rol?.toLowerCase()
+                const tienePanel = rol === 'administrador' || rol === 'vendedor'
 
                 setMensajeExito(true)
                 setErrors({})
-                
-                localStorage.setItem('usuarioLogueado', JSON.stringify(usuarrio))
-                setUsuarioActual(usuarrio)
+
+                localStorage.setItem('usuarioLogueado', JSON.stringify(usuarioAutenticado))
+                setUsuarioActual(usuarioAutenticado)
 
                 if (onLogin) {
-                    onLogin(usuarrio)
+                    onLogin(usuarioAutenticado)
                 }
-                
+
                 setTimeout(() => {
-                    if (esAdmin) {
+                    if (tienePanel) {
                         navigate('/admin')
                     } else {
                         navigate('/')
                     }
-                }, 1500)
+                }, 1200)
             } else {
                 setErrors({ correo: 'Correo o contraseña incorrectos.' })
                 setMensajeExito(false)
@@ -118,36 +115,36 @@ function Login({ onLogin }) {
         }
     }
 
-    // 2. Función para manejar el login exitoso con Google
+    // Inicio de sesión con Google OAuth
     const handleGoogleSuccess = async (credentialResponse) => {
         try {
             const decoded = jwtDecode(credentialResponse.credential)
             const correoGoogle = decoded.email
 
-            // Buscamos si el correo de Google existe en tu base de datos
-            const usuarrio = await userApi.getUserByEmail(correoGoogle)
+            const usuarioEncontrado = await userApi.getUserByEmail(correoGoogle)
 
-            if (usuarrio) {
-                const esAdmin = usuarrio.rol === 'administrador'
+            if (usuarioEncontrado) {
+                const rol = usuarioEncontrado.rol?.toLowerCase()
+                const tienePanel = rol === 'administrador' || rol === 'vendedor'
+
                 setMensajeExito(true)
                 setErrors({})
-                
-                localStorage.setItem('usuarioLogueado', JSON.stringify(usuarrio))
-                setUsuarioActual(usuarrio)
+
+                localStorage.setItem('usuarioLogueado', JSON.stringify(usuarioEncontrado))
+                setUsuarioActual(usuarioEncontrado)
 
                 if (onLogin) {
-                    onLogin(usuarrio)
+                    onLogin(usuarioEncontrado)
                 }
-                
+
                 setTimeout(() => {
-                    if (esAdmin) {
+                    if (tienePanel) {
                         navigate('/admin')
                     } else {
                         navigate('/')
                     }
-                }, 1500)
+                }, 1200)
             } else {
-                // Si Google nos da OK pero el correo no está en tu DB
                 setErrors({ correo: 'Este correo de Google no está registrado en nuestro sistema. Por favor, regístrate primero.' })
                 setMensajeExito(false)
             }
@@ -159,6 +156,7 @@ function Login({ onLogin }) {
     }
 
     const handleCerrarSesion = () => {
+        userApi.logout()
         localStorage.removeItem('usuarioLogueado')
         setUsuarioActual(null)
         setHistorialDetallado([])
@@ -174,7 +172,8 @@ function Login({ onLogin }) {
 
     // SI YA HAY UN USUARIO LOGUEADO, MOSTRAMOS SU PANEL
     if (usuarioActual) {
-        const listaTickets = usuarioActual.historialCompras || []
+        const rolActual = usuarioActual.rol?.toLowerCase()
+        const tienePanel = rolActual === 'administrador' || rolActual === 'vendedor'
 
         return (
             <div className="container py-5">
@@ -184,9 +183,11 @@ function Login({ onLogin }) {
                             <div className="d-flex align-items-center mb-4 border-bottom pb-3 border-secondary-subtle">
                                 <div>
                                     <h3 className="text-dark fw-bold mb-1">¡Hola, {usuarioActual.nombre || 'Usuario'}!</h3>
-                                    <p className="text-muted mb-0 small">Sesión activa: {usuarioActual.email || usuarioActual.correo}</p>
+                                    <p className="text-muted mb-0 small">
+                                        Sesión activa: {usuarioActual.email || usuarioActual.correo} ({usuarioActual.rol})
+                                    </p>
                                 </div>
-                                <button 
+                                <button
                                     onClick={handleCerrarSesion}
                                     className="btn btn-danger fw-bold ms-auto px-4 py-2"
                                 >
@@ -195,7 +196,7 @@ function Login({ onLogin }) {
                             </div>
 
                             <h5 className="fw-bold text-dark mb-3">🛍️ Tus Boletas e Historial de Compras</h5>
-                            
+
                             {cargandoHistorial ? (
                                 <div className="text-center py-4">
                                     <div className="spinner-border text-dark" role="status">
@@ -203,64 +204,65 @@ function Login({ onLogin }) {
                                     </div>
                                     <p className="small text-muted mt-2">Buscando tus boletas en el sistema...</p>
                                 </div>
-                            ) : listaTickets.length > 0 ? (
+                            ) : historialDetallado.length > 0 ? (
                                 <div className="accordion shadow-sm" id="accordionHistorial">
-                                    {listaTickets.map((idTicket, index) => {
-                                        const boletaMatcheada = historialDetallado.find(
-                                            b => (b.tikect && b.tikect === idTicket) || (b._id && b._id === idTicket)
-                                        )
-
-                                        const productos = boletaMatcheada?.productos || []
-                                        const totalCompra = boletaMatcheada?.total || 0
+                                    {historialDetallado.map((orden, index) => {
+                                        const codigo = orden.codigoOrden || `ORD-${orden.id}`
+                                        const detalles = orden.detalles || orden.productos || []
+                                        const totalCompra = orden.total || 0
 
                                         return (
-                                            <div className="accordion-item border-secondary mb-2" key={index}>
+                                            <div className="accordion-item border-secondary mb-2" key={orden.id || index}>
                                                 <h2 className="accordion-header" id={`heading-${index}`}>
-                                                    <button 
-                                                        className="accordion-button collapsed fw-bold text-dark" 
-                                                        type="button" 
-                                                        data-bs-toggle="collapse" 
-                                                        data-bs-target={`#collapse-${index}`} 
-                                                        aria-expanded="false" 
+                                                    <button
+                                                        className="accordion-button collapsed fw-bold text-dark"
+                                                        type="button"
+                                                        data-bs-toggle="collapse"
+                                                        data-bs-target={`#collapse-${index}`}
+                                                        aria-expanded="false"
                                                         aria-controls={`collapse-${index}`}
                                                         style={{ backgroundColor: '#fff0f3' }}
                                                     >
                                                         <div className="d-flex justify-content-between w-100 pe-3 align-items-center">
-                                                            <span>🎫 Ticket N°: <span className="text-primary">{idTicket}</span></span>
+                                                            <span>🎫 Orden N°: <span className="text-primary">{codigo}</span></span>
                                                             <span className="badge bg-dark text-white px-3 py-2">Total: {formatear(totalCompra)}</span>
                                                         </div>
                                                     </button>
                                                 </h2>
-                                                <div 
-                                                    id={`collapse-${index}`} 
-                                                    className="accordion-collapse collapse" 
-                                                    aria-labelledby={`heading-${index}`} 
+                                                <div
+                                                    id={`collapse-${index}`}
+                                                    className="accordion-collapse collapse"
+                                                    aria-labelledby={`heading-${index}`}
                                                     data-bs-parent="#accordionHistorial"
                                                 >
                                                     <div className="accordion-body bg-white">
                                                         <h6 className="fw-bold text-secondary mb-3">📦 Productos adquiridos:</h6>
-                                                        {productos.length > 0 ? (
+                                                        {detalles.length > 0 ? (
                                                             <div className="table-responsive">
                                                                 <table className="table table-sm table-bordered align-middle">
                                                                     <thead className="table-light">
                                                                         <tr>
                                                                             <th>Producto</th>
-                                                                            <th>Categoría</th>
                                                                             <th className="text-center">Cantidad</th>
                                                                             <th className="text-end">Precio Unit.</th>
-                                                                            <th className="text-end">total</th>
+                                                                            <th className="text-end">Subtotal</th>
                                                                         </tr>
                                                                     </thead>
                                                                     <tbody>
-                                                                        {productos.map((prod, pIndex) => (
-                                                                            <tr key={pIndex}>
-                                                                                <td className="fw-semibold">{prod.nombre}</td>
-                                                                                <td><span className="badge bg-secondary">{prod.categoria}</span></td>
-                                                                                <td className="text-center">{prod.cantidad}</td>
-                                                                                <td className="text-end">{formatear(prod.precioU)}</td>
-                                                                                <td className="text-end fw-bold">{formatear(prod.cantidad * prod.precioU)}</td>
-                                                                            </tr>
-                                                                        ))}
+                                                                        {detalles.map((item, pIndex) => {
+                                                                            const nombreProd = item.producto?.nombre || item.nombreProducto || item.nombre || 'Producto'
+                                                                            const precioUnit = item.precioUnitario ?? item.producto?.precio ?? 0
+                                                                            const cant = item.cantidad || 1
+
+                                                                            return (
+                                                                                <tr key={pIndex}>
+                                                                                    <td className="fw-semibold">{nombreProd}</td>
+                                                                                    <td className="text-center">{cant}</td>
+                                                                                    <td className="text-end">{formatear(precioUnit)}</td>
+                                                                                    <td className="text-end fw-bold">{formatear(cant * precioUnit)}</td>
+                                                                                </tr>
+                                                                            )
+                                                                        })}
                                                                     </tbody>
                                                                 </table>
                                                             </div>
@@ -284,14 +286,23 @@ function Login({ onLogin }) {
                                 </div>
                             )}
 
-                            <div className="text-center mt-4">
-                                <button 
-                                    onClick={() => navigate('/')} 
+                            <div className="d-flex justify-content-center gap-3 mt-4">
+                                <button
+                                    onClick={() => navigate('/')}
                                     className="btn text-white fw-bold px-4 py-2"
                                     style={{ backgroundColor: '#5d4037' }}
                                 >
                                     Ir a la Tienda
                                 </button>
+
+                                {tienePanel && (
+                                    <button
+                                        onClick={() => navigate('/admin')}
+                                        className="btn btn-dark fw-bold px-4 py-2"
+                                    >
+                                        Ir al Panel de Gestión
+                                    </button>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -305,20 +316,20 @@ function Login({ onLogin }) {
         <div className="container py-5">
             <div className="row justify-content-center">
                 <div className="col-12 col-md-8 col-lg-6 text-center">
-                    
+
                     <div className="mb-3 d-flex justify-content-center">
-                        <img 
+                        <img
                             src="/img/logoPAGINA.jpg"
                             alt="Logo AnimeWord"
                             className="rounded-circle shadow-sm"
                             style={{ width: '90px', height: '90px', objectFit: 'cover' }}
                         />
                     </div>
-                    
+
                     <h3 className="text-dark fw-bold mb-4">AnimeWord</h3>
 
                     <div className="card shadow-lg border-secondary text-start" style={{ backgroundColor: '#fce4ec' }}>
-                        
+
                         <div className="card-header text-white fw-bold border-secondary py-2 text-uppercase" style={{ backgroundColor: '#5d4037' }}>
                             inicio de sesión
                         </div>
@@ -329,7 +340,7 @@ function Login({ onLogin }) {
                                     ¡Inicio de sesión exitoso! Redirigiendo...
                                 </div>
                             )}
-                            
+
                             {errors.correo && typeof errors.correo === 'string' && errors.correo.includes('Google') && (
                                 <div className="alert alert-danger text-center" role="alert">
                                     {errors.correo}
@@ -337,11 +348,11 @@ function Login({ onLogin }) {
                             )}
 
                             <form onSubmit={handleSubmit} noValidate>
-                                
+
                                 <div className="mb-3">
                                     <label className="form-label text-uppercase small fw-bold" style={{ color: '#5d4037' }}>Correo</label>
-                                    <input 
-                                        type="email" 
+                                    <input
+                                        type="email"
                                         name="correo"
                                         value={formData.correo}
                                         onChange={handleChange}
@@ -353,8 +364,8 @@ function Login({ onLogin }) {
 
                                 <div className="mb-4">
                                     <label className="form-label text-uppercase small fw-bold" style={{ color: '#5d4037' }}>Contraseña</label>
-                                    <input 
-                                        type="password" 
+                                    <input
+                                        type="password"
                                         name="password"
                                         value={formData.password}
                                         onChange={handleChange}
@@ -365,22 +376,21 @@ function Login({ onLogin }) {
                                 </div>
 
                                 <div className="d-flex justify-content-center mb-3">
-                                    <button 
-                                        type="submit" 
-                                        className="btn text-white fw-bold px-5 py-2 w-50" 
+                                    <button
+                                        type="submit"
+                                        className="btn text-white fw-bold px-5 py-2 w-50"
                                         style={{ backgroundColor: '#5d4037', border: '1px solid #fce4ec' }}
                                     >
                                         Iniciar sesión
                                     </button>
                                 </div>
-                                
-                                {/* 3. Separador visual y Botón de Google */}
+
                                 <div className="d-flex align-items-center my-3">
                                     <hr className="flex-grow-1 border-secondary" />
                                     <span className="mx-2 text-muted small fw-bold">O INGRESA CON</span>
                                     <hr className="flex-grow-1 border-secondary" />
                                 </div>
-                                
+
                                 <div className="d-flex justify-content-center mb-3">
                                     <GoogleLogin
                                         onSuccess={handleGoogleSuccess}

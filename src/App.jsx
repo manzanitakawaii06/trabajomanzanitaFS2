@@ -35,6 +35,7 @@ import GestionNoticia from './pages/GestionNoticia.jsx';
 import BoletasAdmind from './pages/BoletasAdmind.jsx';
 
 import { carritoApi } from './Data/ConexionCarrito';
+import { userApi } from './Data/ConexionUser';
 
 
 // ---------------------------------------------------------------
@@ -87,8 +88,14 @@ function MainLayout({
     const location = useLocation();
     const navigate = useNavigate();
 
-    const isAdmin = usuario?.rol === 'administrador';
-    const esAdmin = isAdmin || location.pathname.startsWith('/admin');
+    const tieneToken = Boolean(localStorage.getItem('token'));
+    const rol = usuario?.rol?.toLowerCase();
+
+    const isAdmin = tieneToken && rol === 'administrador';
+    const isVendedor = tieneToken && rol === 'vendedor';
+    const tieneAccesoPanel = isAdmin || isVendedor;
+    const mostrarNavbarAdmin =
+        tieneAccesoPanel && location.pathname.startsWith('/admin');
 
     const estatusGeneral = {
         backgroundColor: '#ffffff',
@@ -98,8 +105,9 @@ function MainLayout({
     };
 
     const handleLogout = () => {
-        setUsuario(null);
+        userApi.logout();
         localStorage.removeItem('usuarioLogueado');
+        setUsuario(null);
         navigate('/');
     };
 
@@ -107,12 +115,16 @@ function MainLayout({
         <div style={estatusGeneral}>
 
             <div className="d-print-none">
-                {esAdmin ? (
-                    <NavbarAdmin onLogout={handleLogout} />
+                {mostrarNavbarAdmin ? (
+                    <NavbarAdmin
+                        onLogout={handleLogout}
+                        usuario={usuario}
+                    />
                 ) : (
                     <Navbar
                         carrito={carrito}
                         usuario={usuario}
+                        onLogout={handleLogout}
                     />
                 )}
             </div>
@@ -120,13 +132,13 @@ function MainLayout({
             <main className="container pt-4" style={{ flexGrow: 1 }}>
                 <Routes>
 
-                    {/* RUTAS DE ADMINISTRADOR */}
+                    {/* RUTAS DE ADMINISTRADOR Y VENDEDOR */}
 
                     <Route
                         path="/admin"
                         element={
-                            isAdmin
-                                ? <AdminHome />
+                            tieneAccesoPanel
+                                ? <AdminHome usuario={usuario} />
                                 : <Navigate to="/Login" replace />
                         }
                     />
@@ -136,15 +148,15 @@ function MainLayout({
                         element={
                             isAdmin
                                 ? <AdminUser />
-                                : <Navigate to="/Login" replace />
+                                : <Navigate to={isVendedor ? '/admin' : '/Login'} replace />
                         }
                     />
 
                     <Route
                         path="/admin/inventario"
                         element={
-                            isAdmin
-                                ? <GestionInventario />
+                            tieneAccesoPanel
+                                ? <GestionInventario usuario={usuario} />
                                 : <Navigate to="/Login" replace />
                         }
                     />
@@ -154,15 +166,15 @@ function MainLayout({
                         element={
                             isAdmin
                                 ? <GestionNoticia />
-                                : <Navigate to="/Login" replace />
+                                : <Navigate to={isVendedor ? '/admin' : '/Login'} replace />
                         }
                     />
 
                     <Route
                         path="/admin/boletas"
                         element={
-                            isAdmin
-                                ? <BoletasAdmind />
+                            tieneAccesoPanel
+                                ? <BoletasAdmind usuario={usuario} />
                                 : <Navigate to="/Login" replace />
                         }
                     />
@@ -221,7 +233,7 @@ function MainLayout({
                     <Route
                         path="/MisCompras"
                         element={
-                            usuario
+                            usuario && tieneToken
                                 ? <MisCompras usuarioLogueado={usuario} />
                                 : <Navigate to="/Login" replace />
                         }
@@ -233,7 +245,7 @@ function MainLayout({
                     <Route
                         path="/resultado-pago"
                         element={
-                            usuario
+                            usuario && tieneToken
                                 ? (
                                     <ResultadoPago
                                         onVaciarCarrito={vaciarCarrito}
@@ -310,9 +322,14 @@ function App() {
 
     const [usuario, setUsuario] = useState(() => {
         try {
+            const token = localStorage.getItem('token');
             const guardado = localStorage.getItem('usuarioLogueado');
 
-            return guardado ? JSON.parse(guardado) : null;
+            if (!token || !guardado) {
+                return null;
+            }
+
+            return JSON.parse(guardado);
 
         } catch (e) {
             console.error('Error al leer localStorage:', e);
@@ -325,6 +342,34 @@ function App() {
         usuario?.usuarioId ??
         usuario?.userId ??
         null;
+
+    // Verificar y renovar el token JWT al recargar la página y periódicamente
+    useEffect(() => {
+        if (!usuarioId) return;
+
+        const renovarSesion = async () => {
+            try {
+                const data = await userApi.refreshToken();
+                if (data?.usuario) {
+                    setUsuario(data.usuario);
+                    localStorage.setItem(
+                        'usuarioLogueado',
+                        JSON.stringify(data.usuario)
+                    );
+                }
+            } catch (error) {
+                console.warn('Sesión JWT no válida o expirada:', error.message);
+                userApi.logout();
+                localStorage.removeItem('usuarioLogueado');
+                setUsuario(null);
+            }
+        };
+
+        renovarSesion();
+        const intervalo = setInterval(renovarSesion, 45 * 60 * 1000);
+
+        return () => clearInterval(intervalo);
+    }, [usuarioId]);
 
     // Con sesión, el carrito se carga desde MySQL.
     // Sin sesión, se usa el carrito de invitado del navegador.

@@ -1,6 +1,14 @@
-const API_URL = 'http://localhost:8080/api';
+const API_URL = 'http://localhost:8080/api/v1';
 
 let categoriasCache = [];
+
+const getAuthHeaders = (includeJson = false) => {
+  const token = localStorage.getItem('token');
+  const headers = {};
+  if (includeJson) headers['Content-Type'] = 'application/json';
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+};
 
 async function realizarSolicitud(url, opciones = {}) {
   const respuesta = await fetch(url, opciones);
@@ -114,6 +122,7 @@ export const productApi = {
     // No se define Content-Type: el navegador lo agrega solo con el boundary.
     const datos = await realizarSolicitud(`${API_URL}/archivos/imagen`, {
       method: 'POST',
+      headers: getAuthHeaders(false),
       body: formData
     });
 
@@ -129,7 +138,7 @@ export const productApi = {
 
     const creado = await realizarSolicitud(`${API_URL}/productos`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(true),
       body: JSON.stringify(datos)
     });
 
@@ -137,7 +146,6 @@ export const productApi = {
   },
 
   async updateProduct(id, producto) {
-    // También permite recibir un único objeto que incluya su propio id.
     if (typeof id === 'object') {
       producto = id;
       id = producto.id;
@@ -153,7 +161,7 @@ export const productApi = {
       `${API_URL}/productos/${id}`,
       {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify(datos)
       }
     );
@@ -169,14 +177,15 @@ export const productApi = {
     }
 
     return realizarSolicitud(`${API_URL}/productos/${id}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: getAuthHeaders(false)
     });
   },
 
   async createCategory(nombreCategoria) {
     const creada = await realizarSolicitud(`${API_URL}/categorias`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(true),
       body: JSON.stringify({ name: nombreCategoria })
     });
 
@@ -197,7 +206,7 @@ export const productApi = {
       `${API_URL}/categorias/${id}`,
       {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ name: nuevoNombre })
       }
     );
@@ -216,7 +225,8 @@ export const productApi = {
     const id = categoria?.id ?? idONombre;
 
     return realizarSolicitud(`${API_URL}/categorias/${id}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: getAuthHeaders(false)
     });
   }
 };

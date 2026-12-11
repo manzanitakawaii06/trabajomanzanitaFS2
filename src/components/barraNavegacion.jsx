@@ -1,7 +1,9 @@
-
 import { NavLink, Link } from 'react-router-dom';
 
-function Navbar({ carrito = [], usuario }) {
+function Navbar({ carrito = [], usuario, onLogout }) {
+    const rol = usuario?.rol?.toLowerCase();
+    const tienePanel = rol === 'administrador' || rol === 'vendedor';
+
     return (
         <nav
             className="navbar navbar-expand-lg navbar-light"
@@ -85,19 +87,21 @@ function Navbar({ carrito = [], usuario }) {
                             </NavLink>
                         </li>
 
-                        {/* LOGIN */}
-                        <li className="nav-item">
-                            <NavLink
-                                className={({ isActive }) =>
-                                    isActive
-                                        ? 'nav-link active text-dark fw-bold'
-                                        : 'nav-link text-dark'
-                                }
-                                to="/Login"
-                            >
-                                Login
-                            </NavLink>
-                        </li>
+                        {/* LOGIN (solo si no hay sesión) */}
+                        {!usuario && (
+                            <li className="nav-item">
+                                <NavLink
+                                    className={({ isActive }) =>
+                                        isActive
+                                            ? 'nav-link active text-dark fw-bold'
+                                            : 'nav-link text-dark'
+                                    }
+                                    to="/Login"
+                                >
+                                    Login
+                                </NavLink>
+                            </li>
+                        )}
 
                         {/* MIS COMPRAS */}
                         {usuario && (
@@ -111,6 +115,22 @@ function Navbar({ carrito = [], usuario }) {
                                     to="/MisCompras"
                                 >
                                     Mis compras
+                                </NavLink>
+                            </li>
+                        )}
+
+                        {/* ACCESO AL PANEL PARA ADMIN O VENDEDOR */}
+                        {tienePanel && (
+                            <li className="nav-item">
+                                <NavLink
+                                    className={({ isActive }) =>
+                                        isActive
+                                            ? 'nav-link active text-dark fw-bold'
+                                            : 'nav-link text-dark'
+                                    }
+                                    to="/admin"
+                                >
+                                    Panel Gestión
                                 </NavLink>
                             </li>
                         )}
@@ -145,20 +165,37 @@ function Navbar({ carrito = [], usuario }) {
 
                     </ul>
 
-                    {/* CARRITO */}
-                    <Link
-                        to="/carrito"
-                        className="btn fw-bold text-dark position-relative shadow-sm"
-                        style={{ backgroundColor: '#bde0fe' }}
-                    >
-                        🛒 Ver Carrito
-
-                        {carrito.length > 0 && (
-                            <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
-                                {carrito.length}
-                            </span>
+                    <div className="d-flex align-items-center gap-2">
+                        {usuario && (
+                            <>
+                                <span className="small fw-semibold text-dark me-1">
+                                    Hola, {usuario.nombre}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={onLogout}
+                                    className="btn btn-outline-dark btn-sm fw-bold"
+                                >
+                                    Salir
+                                </button>
+                            </>
                         )}
-                    </Link>
+
+                        {/* CARRITO */}
+                        <Link
+                            to="/carrito"
+                            className="btn fw-bold text-dark position-relative shadow-sm"
+                            style={{ backgroundColor: '#bde0fe' }}
+                        >
+                            🛒 Ver Carrito
+
+                            {carrito.length > 0 && (
+                                <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                                    {carrito.length}
+                                </span>
+                            )}
+                        </Link>
+                    </div>
 
                 </div>
             </div>

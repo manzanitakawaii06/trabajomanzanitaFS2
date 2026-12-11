@@ -1,11 +1,21 @@
+const API_URL = 'http://localhost:8080/api/v1/carritos';
 
-const API_URL = 'http://localhost:8080/api/carritos';
+const getAuthHeaders = (includeJson = false) => {
+    const token = localStorage.getItem('token');
+    const headers = {};
+    if (includeJson) headers['Content-Type'] = 'application/json';
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    return headers;
+};
 
 export const carritoApi = {
     // Obtener el carrito de un usuario
     async obtenerCarrito(usuarioId) {
         const response = await fetch(
-            `${API_URL}/usuario/${usuarioId}`
+            `${API_URL}/usuario/${usuarioId}`,
+            {
+                headers: getAuthHeaders(false)
+            }
         );
 
         if (!response.ok) {
@@ -21,9 +31,7 @@ export const carritoApi = {
             `${API_URL}/usuario/${usuarioId}/productos`,
             {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: getAuthHeaders(true),
                 body: JSON.stringify({
                     productoId: Number(productoId),
                     cantidad: Number(cantidad)
@@ -45,9 +53,7 @@ export const carritoApi = {
             `${API_URL}/usuario/${usuarioId}/productos/${productoId}`,
             {
                 method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: getAuthHeaders(true),
                 body: JSON.stringify({ cantidad: Number(cantidad) })
             }
         );
@@ -64,7 +70,10 @@ export const carritoApi = {
     async eliminarProducto(usuarioId, productoId) {
         const response = await fetch(
             `${API_URL}/usuario/${usuarioId}/productos/${productoId}`,
-            { method: 'DELETE' }
+            {
+                method: 'DELETE',
+                headers: getAuthHeaders(false)
+            }
         );
 
         if (!response.ok && response.status !== 404) {
@@ -76,7 +85,10 @@ export const carritoApi = {
     async vaciarCarrito(usuarioId) {
         const response = await fetch(
             `${API_URL}/usuario/${usuarioId}`,
-            { method: 'DELETE' }
+            {
+                method: 'DELETE',
+                headers: getAuthHeaders(false)
+            }
         );
 
         if (!response.ok && response.status !== 404) {

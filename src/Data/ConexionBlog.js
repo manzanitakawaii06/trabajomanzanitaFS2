@@ -1,5 +1,13 @@
-const API_URL = 'http://localhost:8080/api/noticias';
-const API_IMAGENES = 'http://localhost:8080/api/archivos/imagen';
+const API_URL = 'http://localhost:8080/api/v1/noticias';
+const API_IMAGENES = 'http://localhost:8080/api/v1/archivos/imagen';
+
+const getAuthHeaders = (includeJson = true) => {
+  const token = localStorage.getItem('token');
+  const headers = {};
+  if (includeJson) headers['Content-Type'] = 'application/json';
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+};
 
 // Convierte la respuesta de Spring Boot al formato que utiliza React.
 const adaptarNoticia = (noticia) => {
@@ -89,6 +97,7 @@ export const noticiaApi = {
     // No se define Content-Type: el navegador lo agrega solo con el boundary.
     const response = await fetch(API_IMAGENES, {
       method: 'POST',
+      headers: getAuthHeaders(false),
       body: formData
     });
 
@@ -105,9 +114,7 @@ export const noticiaApi = {
   createNoticia: async (payloadDTO) => {
     const response = await fetch(API_URL, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
+      headers: getAuthHeaders(true),
       body: JSON.stringify(payloadDTO)
     });
 
@@ -120,9 +127,7 @@ export const noticiaApi = {
   updateNoticia: async (id, payloadDTO) => {
     const response = await fetch(`${API_URL}/${id}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json'
-      },
+      headers: getAuthHeaders(true),
       body: JSON.stringify(payloadDTO)
     });
 
@@ -134,7 +139,8 @@ export const noticiaApi = {
   // Eliminar una noticia utilizando su ID.
   deleteNoticia: async (id) => {
     const response = await fetch(`${API_URL}/${id}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: getAuthHeaders(false)
     });
 
     await leerRespuesta(response);

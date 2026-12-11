@@ -237,6 +237,7 @@ function AdminUser() {
                   >
                     <option value="cliente">cliente</option>
                     <option value="administrador">administrador</option>
+                    <option value="vendedor">Vendedor</option>
                   </select>
                 </div>
 
