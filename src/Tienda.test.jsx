@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { GoogleOAuthProvider } from '@react-oauth/google';
 
 // Importación de componentes de tu proyecto
 import Footer from './components/Footer';
@@ -15,9 +16,13 @@ import Registro from './pages/Registro';
 import Carrito from './pages/Carrito';
 import { userApi } from './Data/ConexionUser';
 
-// Envoltorio para componentes con navegación (React Router)
+// Envoltorio para componentes con navegación (React Router) y Google OAuth
 const renderConRouter = (ui) => {
-  return render(<MemoryRouter>{ui}</MemoryRouter>);
+  return render(
+    <GoogleOAuthProvider clientId="test-client-id">
+      <MemoryRouter>{ui}</MemoryRouter>
+    </GoogleOAuthProvider>
+  );
 };
 
 // Datos de prueba para el Carrito
@@ -26,12 +31,19 @@ const productosCarrito = [
   { id: 2, nombre: 'Mario Kart 8', precio: 5000, cantidad: 1, stock: 5 },
 ];
 
-describe('--- SUITE DE 10 PRUEBAS UNITARIAS TIENDA ONLINE ---', () => {
+const usuarioMock = {
+  id: 1,
+  nombre: 'Ana',
+  email: 'ana@duoc.cl',
+  rol: 'cliente',
+};
+
+describe('--- SUITE DE 20 PRUEBAS UNITARIAS TIENDA ONLINE ---', () => {
 
   // ==========================================
   // BLOQUE 1: PRUEBAS DE RENDERIZADO (2 Tests)
   // ==========================================
-  
+
   it('Test 1 [Renderizado]: Debe renderizar el pie de página (Footer)', () => {
     renderConRouter(<Footer />);
     const footerElement = screen.getByRole('contentinfo') || screen.getByText(/derechos/i) || screen.getByText(/202/i);
@@ -39,7 +51,6 @@ describe('--- SUITE DE 10 PRUEBAS UNITARIAS TIENDA ONLINE ---', () => {
   });
 
   it('Test 2 [Renderizado]: Debe renderizar la sección principal (Hero)', () => {
-    // Corregido: Usamos renderConRouter porque Hero contiene componentes <Link>
     renderConRouter(<Hero />);
     expect(document.body).not.toBeEmptyDOMElement();
   });
@@ -49,7 +60,6 @@ describe('--- SUITE DE 10 PRUEBAS UNITARIAS TIENDA ONLINE ---', () => {
   // ===============================================
 
   it('Test 3 [Props]: Cartas debe recibir y mostrar las propiedades del producto', () => {
-    // Corregido: Se pasa un arreglo a "productos" para que funcione el .map()
     const listaProductosMock = [{
       id: 1,
       nombre: 'Juego Nintendo Switch',
@@ -153,7 +163,6 @@ describe('--- SUITE DE 10 PRUEBAS UNITARIAS TIENDA ONLINE ---', () => {
 
   it('Test 13 [Props]: Carrito debe calcular y mostrar el total según los productos recibidos', () => {
     renderConRouter(<Carrito carrito={productosCarrito} />);
-    // 10000*2 + 5000*1 = 25000
     const total = screen.getByText(/Total a pagar/i);
     expect(total.textContent).toMatch(/25[.,]?000/);
   });
@@ -162,7 +171,7 @@ describe('--- SUITE DE 10 PRUEBAS UNITARIAS TIENDA ONLINE ---', () => {
     renderConRouter(
       <Carrito
         carrito={productosCarrito}
-        usuarioLogueado={{ nombre: 'Ana', email: 'ana@duoc.cl' }}
+        usuarioLogueado={usuarioMock}
       />
     );
     expect(screen.getByLabelText('Nombre*').value).toBe('Ana');
@@ -179,8 +188,13 @@ describe('--- SUITE DE 10 PRUEBAS UNITARIAS TIENDA ONLINE ---', () => {
     expect(screen.queryByText(/Pagar ahora/i)).toBeNull();
   });
 
-  it('Test 16 [Render Condicional]: Carrito con productos debe mostrar el formulario de pago', () => {
-    renderConRouter(<Carrito carrito={productosCarrito} />);
+  it('Test 16 [Render Condicional]: Carrito con productos y sesión activa debe mostrar el formulario de pago', () => {
+    renderConRouter(
+      <Carrito
+        carrito={productosCarrito}
+        usuarioLogueado={usuarioMock}
+      />
+    );
     expect(screen.getByRole('button', { name: /Pagar ahora/i })).toBeInTheDocument();
     expect(screen.queryByText(/Tu carrito está vacío/i)).toBeNull();
   });
@@ -202,7 +216,12 @@ describe('--- SUITE DE 10 PRUEBAS UNITARIAS TIENDA ONLINE ---', () => {
   });
 
   it('Test 18 [Estado]: Carrito debe actualizar la comuna al cambiar la región', () => {
-    renderConRouter(<Carrito carrito={productosCarrito} />);
+    renderConRouter(
+      <Carrito
+        carrito={productosCarrito}
+        usuarioLogueado={usuarioMock}
+      />
+    );
     const selectRegion = screen.getByLabelText('Región*');
     const selectComuna = screen.getByLabelText('Comuna*');
 

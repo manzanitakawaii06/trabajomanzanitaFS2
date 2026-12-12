@@ -7,7 +7,6 @@ function AdminUser() {
   const [usuarios, setUsuarios] = useState([])
   const [seleccionado, setSeleccionado] = useState(null)
 
-  // Formulario estructurado según DTO de usuario
   const [formData, setFormData] = useState({
     nombre: '',
     apellido: '',
@@ -16,11 +15,11 @@ function AdminUser() {
     paswword: ''
   })
 
-  // Función para obtener la lista fresca desde la API
+  // Obtener la lista fresca desde la API
   const cargarUsuarios = async () => {
     try {
       const datos = await userApi.getUsers()
-      setUsuarios(datos)
+      setUsuarios(Array.isArray(datos) ? datos : [])
     } catch (error) {
       console.error('Error al cargar usuarios:', error)
     }
@@ -35,9 +34,9 @@ function AdminUser() {
     setFormData({
       nombre: usuario.nombre || '',
       apellido: usuario.apellido || '',
-      rol: usuario.rol || 'cliente',
+      rol: (usuario.rol || 'cliente').toLowerCase(),
       email: usuario.email || '',
-      paswword: usuario.paswword || ''
+      paswword: ''
     })
   }
 
@@ -67,9 +66,15 @@ function AdminUser() {
       return
     }
 
+    if (seleccionado && formData.paswword && formData.paswword.length < 10) {
+      alert('Si deseas cambiar la contraseña, debe tener al menos 10 caracteres.')
+      return
+    }
+
     try {
       if (seleccionado) {
         await userApi.updateUser({
+          id: seleccionado.id,
           ...formData,
           historialCompras: seleccionado.historialCompras || []
         })
@@ -110,8 +115,19 @@ function AdminUser() {
     }
   }
 
-  const cantidadBoletas = seleccionado && Array.isArray(seleccionado.historialCompras) 
-    ? seleccionado.historialCompras.length 
+  const obtenerClaseBadgeRol = (rol) => {
+    switch ((rol || 'cliente').toLowerCase()) {
+      case 'administrador':
+        return 'bg-danger'
+      case 'vendedor':
+        return 'bg-warning text-dark'
+      default:
+        return 'bg-secondary'
+    }
+  }
+
+  const cantidadBoletas = seleccionado && Array.isArray(seleccionado.historialCompras)
+    ? seleccionado.historialCompras.length
     : 0
 
   return (
@@ -150,18 +166,22 @@ function AdminUser() {
                   <tbody>
                     {usuarios && usuarios.length > 0 ? (
                       usuarios.map((usu, index) => (
-                        <tr 
-                          key={usu.email || index} 
+                        <tr
+                          key={usu.id || usu.email || index}
                           onClick={() => handleSelectRow(usu)}
-                          style={{ 
-                            cursor: 'pointer', 
-                            backgroundColor: seleccionado?.email === usu.email ? '#fce4ec' : 'transparent' 
+                          style={{
+                            cursor: 'pointer',
+                            backgroundColor:
+                              (seleccionado?.id && seleccionado.id === usu.id) ||
+                              seleccionado?.email === usu.email
+                                ? '#fce4ec'
+                                : 'transparent'
                           }}
                         >
                           <td className="fw-bold">{usu.nombre} {usu.apellido || ''}</td>
                           <td className="text-break">{usu.email}</td>
                           <td>
-                            <span className={`badge ${usu.rol === 'administrador' ? 'bg-danger' : 'bg-secondary'}`}>
+                            <span className={`badge ${obtenerClaseBadgeRol(usu.rol)}`}>
                               {usu.rol || 'cliente'}
                             </span>
                           </td>
@@ -181,7 +201,7 @@ function AdminUser() {
           </div>
         </div>
 
-        {/* COLUMNA DERECHA: Formulario DTO */}
+        {/* COLUMNA DERECHA: Formulario de Usuario */}
         <div className="col-12 col-lg-5">
           <div className="card shadow-sm border-0" style={{ backgroundColor: '#fce4ec' }}>
             <div className="card-header text-white fw-bold py-2 text-uppercase d-flex justify-content-between align-items-center" style={{ backgroundColor: '#5d4037' }}>
@@ -194,7 +214,7 @@ function AdminUser() {
             </div>
             <div className="card-body">
               <form onSubmit={handleSubmit}>
-                
+
                 {seleccionado && (
                   <div className="alert alert-secondary py-2 small mb-3">
                     📄 Este usuario tiene <strong>{cantidadBoletas}</strong> boleta(s) registrada(s) a su nombre en el historial.
@@ -203,8 +223,8 @@ function AdminUser() {
 
                 <div className="mb-3">
                   <label className="form-label small fw-bold text-dark">Nombre</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     name="nombre"
                     value={formData.nombre}
                     onChange={handleChange}
@@ -216,8 +236,8 @@ function AdminUser() {
 
                 <div className="mb-3">
                   <label className="form-label small fw-bold text-dark">Apellido</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     name="apellido"
                     value={formData.apellido}
                     onChange={handleChange}
@@ -228,23 +248,23 @@ function AdminUser() {
 
                 <div className="mb-3">
                   <label className="form-label small fw-bold text-dark">Rol del Usuario</label>
-                  <select 
+                  <select
                     name="rol"
                     value={formData.rol}
                     onChange={handleChange}
                     className="form-select border-secondary w-100"
                     style={{ maxWidth: '100%', boxSizing: 'border-box' }}
                   >
-                    <option value="cliente">cliente</option>
-                    <option value="administrador">administrador</option>
+                    <option value="cliente">Cliente</option>
                     <option value="vendedor">Vendedor</option>
+                    <option value="administrador">Administrador</option>
                   </select>
                 </div>
 
                 <div className="mb-3">
                   <label className="form-label small fw-bold text-dark">Correo Electrónico (email)</label>
-                  <input 
-                    type="email" 
+                  <input
+                    type="email"
                     name="email"
                     value={formData.email}
                     onChange={handleChange}
@@ -256,22 +276,30 @@ function AdminUser() {
                 </div>
 
                 <div className="mb-3">
-                  <label className="form-label small fw-bold text-dark">Contraseña (Mínimo 10 caracteres)</label>
-                  <input 
-                    type="password" 
+                  <label className="form-label small fw-bold text-dark">
+                    {seleccionado
+                      ? 'Nueva Contraseña (opcional, mínimo 10 caracteres)'
+                      : 'Contraseña (Mínimo 10 caracteres)'}
+                  </label>
+                  <input
+                    type="password"
                     name="paswword"
                     value={formData.paswword}
                     onChange={handleChange}
                     className="form-control"
-                    placeholder="Mínimo 10 caracteres"
+                    placeholder={
+                      seleccionado
+                        ? 'Dejar en blanco para mantener la actual'
+                        : 'Mínimo 10 caracteres'
+                    }
                     minLength={10}
                     required={!seleccionado}
                   />
                 </div>
 
                 <div className="d-grid gap-2 mt-4">
-                  <button 
-                    type="submit" 
+                  <button
+                    type="submit"
                     className="btn text-white fw-bold py-2"
                     style={{ backgroundColor: '#5d4037' }}
                   >
@@ -280,16 +308,16 @@ function AdminUser() {
 
                   {seleccionado && (
                     <>
-                      <button 
-                        type="button" 
+                      <button
+                        type="button"
                         className="btn btn-danger fw-bold py-2"
                         onClick={handleEliminar}
                       >
                         Eliminar Perfil
                       </button>
 
-                      <button 
-                        type="button" 
+                      <button
+                        type="button"
                         className="btn btn-outline-secondary btn-sm mt-1"
                         onClick={handleLimpiar}
                       >
