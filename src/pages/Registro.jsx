@@ -38,7 +38,7 @@ function Registro() {
             nuevosErrores.correo = 'El correo no puede superar los 100 caracteres.'
         } else {
             const dominiosValidos = ['@duoc.cl', '@profesor.duoc.cl', '@gmail.com']
-            const esValido = dominiosValidos.some(dominio => formData.correo.endsWith(dominio))
+            const esValido = dominiosValidos.some(dominio => formData.correo.trim().toLowerCase().endsWith(dominio))
             if (!esValido) {
                 nuevosErrores.correo = 'Solo se permiten correos @duoc.cl, @profesor.duoc.cl y @gmail.com.'
             }
