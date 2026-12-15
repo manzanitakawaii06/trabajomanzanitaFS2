@@ -4,7 +4,7 @@ import { formatear } from '../components/TablaProductos'
 
 // En producción se define VITE_API_URL (por ejemplo https://api.tutienda.cl)
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080'
-const API_URL = `${API_BASE}/api/ordenes`
+const API_URL = `${API_BASE}/api/v1/ordenes`
 
 function ResultadoPago({ onVaciarCarrito, usuarioLogueado }) {
   const navigate = useNavigate()
@@ -31,8 +31,12 @@ function ResultadoPago({ onVaciarCarrito, usuarioLogueado }) {
       }
 
       try {
+        // La API de órdenes exige el token de la sesión.
+        const token = localStorage.getItem('token')
+
         const respuesta = await fetch(
-          `${API_URL}/codigo/${encodeURIComponent(codigo)}`
+          `${API_URL}/codigo/${encodeURIComponent(codigo)}`,
+          { headers: token ? { Authorization: `Bearer ${token}` } : {} }
         )
 
         if (!respuesta.ok) {

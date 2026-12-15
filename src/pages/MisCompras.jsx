@@ -1,5 +1,7 @@
-
 import { useState, useEffect } from 'react';
+
+// En producción se define VITE_API_URL (por ejemplo https://api.tutienda.cl)
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
 function MisCompras({ usuarioLogueado }) {
     const [ordenes, setOrdenes] = useState([]);
@@ -21,9 +23,13 @@ function MisCompras({ usuarioLogueado }) {
                 setLoading(true);
                 setError('');
 
-               const response = await fetch(
-    `http://localhost:8080/api/ordenes/usuario/${usuarioId}`
-);
+                // La API de órdenes exige el token de la sesión.
+                const token = localStorage.getItem('token');
+
+                const response = await fetch(
+                    `${API_BASE}/api/v1/ordenes/usuario/${usuarioId}`,
+                    { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+                );
 
                 if (!response.ok) {
                     throw new Error('No se pudieron cargar tus compras.');
